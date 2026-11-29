@@ -3,12 +3,47 @@ import {
   OAuthSessionCreateInput,
   OAuthSessionUpdateInput,
 } from "@repo/zod-types";
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { db } from "../index";
 import { oauthSessionsTable } from "../schema";
 
 export class OAuthSessionsRepository {
+  async findServersRequiringReauthorization(
+    uuids: string[],
+  ): Promise<Set<string>> {
+    if (uuids.length === 0) return new Set();
+
+    const rows = await db
+      .select({ uuid: oauthSessionsTable.mcp_server_uuid })
+      .from(oauthSessionsTable)
+      .where(
+        and(
+          inArray(oauthSessionsTable.mcp_server_uuid, uuids),
+          eq(oauthSessionsTable.reauthorization_required, true),
+        ),
+      );
+    return new Set(rows.map(({ uuid }) => uuid));
+  }
+
+  async markReauthorizationRequired(
+    serverUuid: string,
+    accessToken: string,
+    refreshToken: string,
+  ): Promise<void> {
+    // An older refresh failure must not mark credentials saved by a newer consent flow.
+    await db
+      .update(oauthSessionsTable)
+      .set({ reauthorization_required: true })
+      .where(
+        and(
+          eq(oauthSessionsTable.mcp_server_uuid, serverUuid),
+          sql`${oauthSessionsTable.tokens}->>'access_token' = ${accessToken}`,
+          sql`${oauthSessionsTable.tokens}->>'refresh_token' = ${refreshToken}`,
+        ),
+      );
+  }
+
   async findByMcpServerUuids(
     mcpServerUuids: string[],
   ): Promise<DatabaseOAuthSession[]> {
@@ -40,7 +75,10 @@ export class OAuthSessionsRepository {
         ...(input.client_information && {
           client_information: input.client_information,
         }),
-        ...(input.tokens && { tokens: input.tokens }),
+        ...(input.tokens && {
+          tokens: input.tokens,
+          reauthorization_required: false,
+        }),
         ...(input.code_verifier && { code_verifier: input.code_verifier }),
         ...(input.expected_state && {
           expected_state: input.expected_state,
@@ -60,7 +98,10 @@ export class OAuthSessionsRepository {
         ...(input.client_information && {
           client_information: input.client_information,
         }),
-        ...(input.tokens && { tokens: input.tokens }),
+        ...(input.tokens && {
+          tokens: input.tokens,
+          reauthorization_required: false,
+        }),
         ...(input.code_verifier && { code_verifier: input.code_verifier }),
         ...(input.expected_state && {
           expected_state: input.expected_state,
@@ -107,7 +148,10 @@ export class OAuthSessionsRepository {
         ...(input.client_information && {
           client_information: input.client_information,
         }),
-        ...(input.tokens && { tokens: input.tokens }),
+        ...(input.tokens && {
+          tokens: input.tokens,
+          reauthorization_required: false,
+        }),
         ...(input.code_verifier && { code_verifier: input.code_verifier }),
         ...(input.expected_state && { expected_state: input.expected_state }),
       })
@@ -117,7 +161,10 @@ export class OAuthSessionsRepository {
           ...(input.client_information && {
             client_information: input.client_information,
           }),
-          ...(input.tokens && { tokens: input.tokens }),
+          ...(input.tokens && {
+            tokens: input.tokens,
+            reauthorization_required: false,
+          }),
           ...(input.code_verifier && { code_verifier: input.code_verifier }),
           ...(input.expected_state && { expected_state: input.expected_state }),
           updated_at: sql`NOW()`,

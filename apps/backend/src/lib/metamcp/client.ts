@@ -381,6 +381,9 @@ export const connectMetaMcpClient = async (
             // Refresh is the recovery, not a backoff-worthy failure.
             continue;
           }
+          if (refresh.error === "invalid_grant") {
+            return undefined;
+          }
           logger.warn(
             `[oauth] upstream 401 refresh did not recover ${serverParams.name} ` +
               `(${serverParams.uuid}): ${refresh.status}${

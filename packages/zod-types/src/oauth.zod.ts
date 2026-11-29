@@ -289,6 +289,7 @@ export const DatabaseOAuthSessionSchema = z.object({
   mcp_server_uuid: z.string(),
   client_information: OAuthClientInformationSchema.nullable(),
   tokens: UpstreamTokenResponseSchema.nullable(),
+  reauthorization_required: z.boolean().optional(),
   code_verifier: z.string().nullable(),
   // Per-flow CSRF nonce. Nullable on the DB read side: rows from before
   // this column was added, and rows where the exchange already cleared

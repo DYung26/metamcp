@@ -119,9 +119,20 @@ export const mcpServersImplementations = {
       const servers =
         await mcpServersRepository.findAllAccessibleToUser(userId);
 
+      const reauthorizationRequired =
+        await oauthSessionsRepository.findServersRequiringReauthorization(
+          servers.map(({ uuid }) => uuid),
+        );
       return {
         success: true as const,
-        data: McpServersSerializer.serializeMcpServerList(servers),
+        data: McpServersSerializer.serializeMcpServerList(servers).map(
+          (server) => ({
+            ...server,
+            oauth_reauthorization_required: reauthorizationRequired.has(
+              server.uuid,
+            ),
+          }),
+        ),
         message: "MCP servers retrieved successfully",
       };
     } catch (error) {
@@ -269,7 +280,14 @@ export const mcpServersImplementations = {
 
       return {
         success: true as const,
-        data: McpServersSerializer.serializeMcpServer(server),
+        data: {
+          ...McpServersSerializer.serializeMcpServer(server),
+          oauth_reauthorization_required: (
+            await oauthSessionsRepository.findServersRequiringReauthorization([
+              server.uuid,
+            ])
+          ).has(server.uuid),
+        },
         message: "MCP server retrieved successfully",
       };
     } catch (error) {
