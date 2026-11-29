@@ -275,17 +275,26 @@ export const authenticateApiKey = async (
           });
         }
 
-        const resourceMetadataUrl = setOAuthChallengeHeader(
-          req,
-          res,
-          "invalid_token",
-        );
+        if (source === "authorization") {
+          const resourceMetadataUrl = setOAuthChallengeHeader(
+            req,
+            res,
+            "invalid_token",
+          );
+
+          return res.status(401).json({
+            error: "invalid_credentials",
+            error_description:
+              "Authentication failed. Invalid credentials provided.",
+            resource_metadata: resourceMetadataUrl,
+            timestamp: new Date().toISOString(),
+          });
+        }
 
         return res.status(401).json({
           error: "invalid_credentials",
           error_description:
             "Authentication failed. Invalid credentials provided.",
-          resource_metadata: resourceMetadataUrl,
           timestamp: new Date().toISOString(),
         });
       }

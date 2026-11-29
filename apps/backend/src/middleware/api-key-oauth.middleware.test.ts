@@ -165,6 +165,54 @@ describe("authenticateApiKey OAuth challenge responses", () => {
     expect(body.resource_metadata).toBe(expectedMetadataUrl);
   });
 
+  it("omits WWW-Authenticate header when an invalid X-API-Key is sent to a dual API-key and OAuth endpoint", async () => {
+    const endpoint = createEndpoint({
+      enable_oauth: true,
+      enable_api_key_auth: true,
+    });
+    const req = createMockRequest(endpoint, {
+      originalUrl: "/metamcp/unified/mcp",
+      headers: { "X-API-Key": "invalid-api-key" },
+    });
+    const response = createMockResponse();
+    const next = vi.fn();
+
+    await authenticateApiKey(req, response.res, next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(response.getStatus()).toBe(401);
+    expect(response.getHeader("www-authenticate")).toBeNull();
+    expect(
+      response.getBody<{ resource_metadata?: string }>().resource_metadata,
+    ).toBeUndefined();
+  });
+
+  it("includes WWW-Authenticate invalid_token challenge when an invalid Bearer token is sent to a dual API-key and OAuth endpoint", async () => {
+    const endpoint = createEndpoint({
+      enable_oauth: true,
+      enable_api_key_auth: true,
+    });
+    const req = createMockRequest(endpoint, {
+      originalUrl: "/metamcp/unified/mcp",
+      headers: { Authorization: "Bearer invalid-bearer-token" },
+    });
+    const response = createMockResponse();
+    const next = vi.fn();
+
+    await authenticateApiKey(req, response.res, next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(response.getStatus()).toBe(401);
+    const expectedMetadataUrl =
+      "https://vps-mcp.dyung.me/.well-known/oauth-protected-resource/metamcp/unified/mcp";
+    expect(response.getHeader("www-authenticate")).toBe(
+      `Bearer realm="MetaMCP", error="invalid_token", scope="admin", resource_metadata="${expectedMetadataUrl}"`,
+    );
+    expect(
+      response.getBody<{ resource_metadata?: string }>().resource_metadata,
+    ).toBe(expectedMetadataUrl);
+  });
+
   it("omits WWW-Authenticate header when OAuth is disabled and only API key auth is enabled", async () => {
     const endpoint = createEndpoint({
       enable_oauth: false,
