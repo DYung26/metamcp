@@ -58,9 +58,37 @@ export function generateSecureClientSecret(): string {
   return `mcp_secret_${randomPart}`;
 }
 
+export const PROTECTED_RESOURCE_METADATA_PATH =
+  "/.well-known/oauth-protected-resource";
+
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+
+function isLoopbackHost(hostname: string): boolean {
+  return LOOPBACK_HOSTS.has(hostname.toLowerCase());
+}
+
+function isPrivateNetworkHost(hostname: string): boolean {
+  const normalized = hostname.toLowerCase();
+  if (
+    normalized.startsWith("10.") ||
+    normalized.startsWith("192.168.") ||
+    normalized.startsWith("169.254.")
+  ) {
+    return true;
+  }
+
+  const octets = normalized.split(".");
+  if (octets.length === 4 && octets[0] === "172") {
+    const secondOctet = Number(octets[1]);
+    return Number.isInteger(secondOctet) && secondOctet >= 16 && secondOctet <= 31;
+  }
+
+  return false;
+}
+
 /**
- * Validate redirect URI according to OAuth 2.1 security requirements
- * Prevents open redirect vulnerabilities
+ * Validate redirect URI according to OAuth 2.1 / RFC 8252 security requirements.
+ * Allows HTTPS redirect URIs and loopback HTTP/HTTPS URIs for native/CLI clients.
  */
 export function validateRedirectUri(
   uri: string,
@@ -69,35 +97,23 @@ export function validateRedirectUri(
   try {
     const parsedUri = new URL(uri);
 
-    // Only allow secure schemes (no custom: schemes)
     if (!["https:", "http:"].includes(parsedUri.protocol)) {
       return false;
     }
 
-    // For production, only allow HTTPS
-    if (
-      process.env.NODE_ENV === "production" &&
-      parsedUri.protocol !== "https:"
-    ) {
-      return false;
-    }
+    const hostname = parsedUri.hostname.toLowerCase();
+    const isLoopback = isLoopbackHost(hostname);
 
-    // Prevent localhost/private IPs in production
     if (process.env.NODE_ENV === "production") {
-      const hostname = parsedUri.hostname.toLowerCase();
-      if (
-        hostname === "localhost" ||
-        hostname === "127.0.0.1" ||
-        hostname === "::1" ||
-        hostname.startsWith("192.168.") ||
-        hostname.startsWith("10.") ||
-        hostname.startsWith("172.")
-      ) {
+      if (parsedUri.protocol !== "https:" && !isLoopback) {
+        return false;
+      }
+
+      if (!isLoopback && isPrivateNetworkHost(hostname)) {
         return false;
       }
     }
 
-    // Check against allowed hosts if provided
     if (allowedHosts && allowedHosts.length > 0) {
       return allowedHosts.includes(parsedUri.hostname);
     }
@@ -135,27 +151,93 @@ export function verifyClientSecret(
   return hash === storedHash;
 }
 
+function stripTrailingSlashes(url: string): string {
+  return url.replace(/\/+$/, "");
+}
+
 /**
- * Helper function to get the correct base URL from request
- * Prioritizes APP_URL environment variable, then checks proxy headers
+ * Helper function to get the normalized base URL from request (without trailing slash).
+ * Prioritizes APP_URL environment variable, then checks proxy headers.
  */
 export function getBaseUrl(req: express.Request): string {
-  // Prioritize APP_URL environment variable
   if (process.env.APP_URL) {
-    return process.env.APP_URL;
+    return stripTrailingSlashes(process.env.APP_URL);
   }
 
-  // Check for forwarded headers from Next.js proxy
   const forwardedHost = req.headers["x-forwarded-host"] as string;
   const forwardedProto = req.headers["x-forwarded-proto"] as string;
 
   if (forwardedHost) {
     const protocol = forwardedProto || "http";
-    return `${protocol}://${forwardedHost}`;
+    return stripTrailingSlashes(`${protocol}://${forwardedHost}`);
   }
 
-  // Fallback to request host
-  return `${req.protocol}://${req.get("host")}`;
+  return stripTrailingSlashes(`${req.protocol}://${req.get("host")}`);
+}
+
+/**
+ * Build the RFC 9728 protected resource metadata URL for a given request path.
+ */
+export function buildProtectedResourceMetadataUrl(
+  baseUrl: string,
+  requestUrl?: string,
+): string {
+  const normalizedBaseUrl = stripTrailingSlashes(baseUrl);
+  const rawPathname = (requestUrl ?? "").split(/[?#]/, 1)[0] ?? "";
+  if (!rawPathname || rawPathname === "/") {
+    return `${normalizedBaseUrl}${PROTECTED_RESOURCE_METADATA_PATH}`;
+  }
+
+  const normalizedPath = rawPathname.startsWith("/")
+    ? rawPathname
+    : `/${rawPathname}`;
+  return `${normalizedBaseUrl}${PROTECTED_RESOURCE_METADATA_PATH}${normalizedPath}`;
+}
+
+/**
+ * Resolve the RFC 9728 `resource` identifier from a `/.well-known/oauth-protected-resource` path.
+ * Returns null if the requested suffix contains invalid or traversal segments.
+ */
+export function resolveProtectedResourceUrl(
+  baseUrl: string,
+  requestPath: string,
+): string | null {
+  if (!requestPath.startsWith(PROTECTED_RESOURCE_METADATA_PATH)) {
+    return null;
+  }
+
+  const normalizedBaseUrl = stripTrailingSlashes(baseUrl);
+  const suffix = requestPath.slice(PROTECTED_RESOURCE_METADATA_PATH.length);
+
+  if (suffix === "" || suffix === "/") {
+    return `${normalizedBaseUrl}/`;
+  }
+
+  if (!suffix.startsWith("/") || suffix.includes("\\") || suffix.includes("//")) {
+    return null;
+  }
+
+  let decodedSuffix: string;
+  try {
+    decodedSuffix = decodeURIComponent(suffix);
+  } catch {
+    return null;
+  }
+
+  if (
+    decodedSuffix.includes("\\") ||
+    decodedSuffix.includes("//") ||
+    /[\u0000-\u001f\u007f]/.test(decodedSuffix)
+  ) {
+    return null;
+  }
+
+  const segments = decodedSuffix.split("/").filter(Boolean);
+  if (segments.some((segment) => segment === "." || segment === "..")) {
+    return null;
+  }
+
+  return `${normalizedBaseUrl}${suffix}`;
 }
 
 /**

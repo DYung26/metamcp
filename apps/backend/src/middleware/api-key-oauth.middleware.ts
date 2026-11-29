@@ -8,6 +8,10 @@ import {
   authRateLimiter,
   getAuthRateLimitIdentifier,
 } from "../lib/auth-rate-limiter";
+import {
+  buildProtectedResourceMetadataUrl,
+  getBaseUrl,
+} from "../routers/oauth/utils";
 
 // Extend Express Request interface for our custom properties
 export interface ApiKeyAuthenticatedRequest extends express.Request {
@@ -22,29 +26,6 @@ export interface ApiKeyAuthenticatedRequest extends express.Request {
 }
 
 const apiKeysRepository = new ApiKeysRepository();
-
-/**
- * Helper function to get the correct base URL from request
- * Prioritizes APP_URL environment variable, then checks proxy headers
- */
-function getBaseUrl(req: express.Request): string {
-  // Prioritize APP_URL environment variable
-  if (process.env.APP_URL) {
-    return process.env.APP_URL;
-  }
-
-  // Check for forwarded headers from Next.js proxy
-  const forwardedHost = req.headers["x-forwarded-host"] as string;
-  const forwardedProto = req.headers["x-forwarded-proto"] as string;
-
-  if (forwardedHost) {
-    const protocol = forwardedProto || "http";
-    return `${protocol}://${forwardedHost}`;
-  }
-
-  // Fallback to request host
-  return `${req.protocol}://${req.get("host")}`;
-}
 
 /**
  * Validates OAuth bearer token using MCP token introspection
@@ -294,10 +275,17 @@ export const authenticateApiKey = async (
           });
         }
 
+        const resourceMetadataUrl = setOAuthChallengeHeader(
+          req,
+          res,
+          "invalid_token",
+        );
+
         return res.status(401).json({
           error: "invalid_credentials",
           error_description:
             "Authentication failed. Invalid credentials provided.",
+          resource_metadata: resourceMetadataUrl,
           timestamp: new Date().toISOString(),
         });
       }
@@ -342,10 +330,17 @@ export const authenticateApiKey = async (
           });
         }
 
+        const resourceMetadataUrl = setOAuthChallengeHeader(
+          req,
+          res,
+          "invalid_token",
+        );
+
         return res.status(401).json({
           error: "invalid_token",
           error_description:
             "The provided OAuth token is invalid or has expired.",
+          resource_metadata: resourceMetadataUrl,
           timestamp: new Date().toISOString(),
         });
       }
@@ -450,6 +445,29 @@ function sendApiKeyRequiredResponse(res: express.Response): express.Response {
   });
 }
 
+function setOAuthChallengeHeader(
+  req: express.Request,
+  res: express.Response,
+  errorCode?: "invalid_token",
+): string {
+  const resourceMetadataUrl = buildProtectedResourceMetadataUrl(
+    getBaseUrl(req),
+    req.originalUrl || req.url,
+  );
+
+  const challengeParams = [`Bearer realm="MetaMCP"`];
+  if (errorCode) {
+    challengeParams.push(`error="${errorCode}"`);
+  }
+  challengeParams.push(
+    `scope="admin"`,
+    `resource_metadata="${resourceMetadataUrl}"`,
+  );
+
+  res.set("WWW-Authenticate", challengeParams.join(", "));
+  return resourceMetadataUrl;
+}
+
 /**
  * Send OAuth challenge response with proper WWW-Authenticate header
  */
@@ -458,16 +476,7 @@ function sendOAuthChallengeResponse(
   res: express.Response,
   endpoint: DatabaseEndpoint,
 ): express.Response {
-  const baseUrl = getBaseUrl(req);
-
-  // Set WWW-Authenticate header for OAuth flow
-  const bearerChallenge = [
-    `Bearer realm="MetaMCP"`,
-    `scope="admin"`,
-    `resource_metadata="${baseUrl}/.well-known/oauth-protected-resource"`,
-  ].join(", ");
-
-  res.set("WWW-Authenticate", bearerChallenge);
+  const resourceMetadataUrl = setOAuthChallengeHeader(req, res);
 
   const authMethods = ["Authorization header (Bearer token)"];
 
@@ -486,7 +495,7 @@ function sendOAuthChallengeResponse(
   return res.status(401).json({
     error: "authentication_required",
     error_description: errorDescription,
-    resource_metadata: `${baseUrl}/.well-known/oauth-protected-resource`,
+    resource_metadata: resourceMetadataUrl,
     supported_methods: authMethods,
     timestamp: new Date().toISOString(),
   });
