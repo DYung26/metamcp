@@ -98,7 +98,12 @@ function McpInspectorContent() {
     bearerToken: selectedServer?.bearerToken || undefined,
     onNotification,
     onStdErrNotification,
-    enabled: Boolean(selectedServer && !serversLoading && selectedServerUuid),
+    enabled: Boolean(
+      selectedServer &&
+      selectedServer.enabled !== false &&
+      !serversLoading &&
+      selectedServerUuid,
+    ),
   });
 
   // Handle server connection logic and notifications
@@ -107,7 +112,13 @@ function McpInspectorContent() {
     clearNotifications();
 
     // Auto-connect when hook is enabled and not already connected
-    if (connection && selectedServer && !serversLoading && selectedServerUuid) {
+    if (
+      connection &&
+      selectedServer &&
+      selectedServer.enabled !== false &&
+      !serversLoading &&
+      selectedServerUuid
+    ) {
       if (connection.connectionStatus === "connected") {
         // If we're connected but to a different server, disconnect first
         connection.disconnect().then(() => {
@@ -260,7 +271,9 @@ function McpInspectorContent() {
                 size="sm"
                 onClick={handleConnectionToggle}
                 disabled={
-                  connection.connectionStatus === "connecting" || serversLoading
+                  selectedServer.enabled === false ||
+                  connection.connectionStatus === "connecting" ||
+                  serversLoading
                 }
               >
                 {connection.connectionStatus === "connected"
@@ -302,7 +315,11 @@ function McpInspectorContent() {
 
       {/* Inspector Content */}
       <div className="rounded-lg border p-6">
-        {selectedServer ? (
+        {selectedServer?.enabled === false ? (
+          <p className="text-sm text-muted-foreground">
+            {t("common:disabled")}
+          </p>
+        ) : selectedServer ? (
           connection.connectionStatus === "connected" ? (
             <Inspector
               mcpServerUuid={selectedServerUuid}

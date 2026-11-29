@@ -208,6 +208,9 @@ export function McpServersList({ onRefresh }: McpServersListProps) {
       },
       cell: ({ row }) => {
         const errorStatus = row.getValue("error_status") as string;
+        if (row.original.enabled === false) {
+          return <Badge variant="secondary">{t("common:disabled")}</Badge>;
+        }
         const hasError = errorStatus === McpServerErrorStatusEnum.enum.ERROR;
         return (
           <div className="px-3 py-2">

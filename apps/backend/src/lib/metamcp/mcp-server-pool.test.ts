@@ -232,6 +232,32 @@ describe("McpServerPool connection accounting", () => {
     expect(connectMetaMcpClient).toHaveBeenCalledTimes(1);
   });
 
+  it("closes existing clients and rejects stale params until a server is enabled", async () => {
+    const pool = createPool(10, 2);
+    const client = makeClient();
+    const enabledClient = makeClient();
+    vi.mocked(connectMetaMcpClient)
+      .mockResolvedValueOnce(client)
+      .mockImplementation(async () => makeClient());
+    const params = makeParams("server-a");
+
+    expect(await pool.getSession("session-a", "server-a", params)).toBe(client);
+    await pool.disableServer("server-a");
+    expect(client.cleanup).toHaveBeenCalledOnce();
+    vi.mocked(connectMetaMcpClient).mockClear();
+
+    expect(
+      await pool.getSession("session-b", "server-a", params),
+    ).toBeUndefined();
+    expect(connectMetaMcpClient).not.toHaveBeenCalled();
+
+    vi.mocked(connectMetaMcpClient).mockResolvedValueOnce(enabledClient);
+    await pool.invalidateIdleSession("server-a", params);
+    expect(await pool.getSession("session-b", "server-a", params)).toBe(
+      enabledClient,
+    );
+  });
+
   it("reserves global capacity before concurrent connection startup", async () => {
     const pool = createPool(1, 5);
     const client = makeClient();

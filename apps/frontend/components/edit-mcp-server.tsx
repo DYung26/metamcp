@@ -152,6 +152,7 @@ export function EditMcpServer({
     defaultValues: {
       name: "",
       description: "",
+      enabled: true,
       type: McpServerTypeEnum.enum.STDIO,
       command: "",
       args: "",
@@ -232,6 +233,7 @@ export function EditMcpServer({
       editForm.reset({
         name: server.name,
         description: server.description || "",
+        enabled: server.enabled ?? true,
         type: server.type,
         command: server.command || "",
         args: server.args.join(" "),
@@ -370,6 +372,7 @@ export function EditMcpServer({
         name: data.name,
         description: data.description,
         type: data.type,
+        enabled: data.enabled,
         command: data.command,
         args: argsArray,
         env: envObject,
@@ -428,6 +431,10 @@ export function EditMcpServer({
           </div>
 
           <div className="flex flex-col gap-2">
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" {...editForm.register("enabled")} />
+              {t("common:enabled")}
+            </label>
             <label htmlFor="edit-description" className="text-sm font-medium">
               {t("mcp-servers:descriptionLabel")}
             </label>

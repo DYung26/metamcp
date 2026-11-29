@@ -586,6 +586,9 @@ export function useConnection({
           }
 
           mcpProxyServerUrl.searchParams.append("transportType", transportType);
+          if (mcpServerUuid) {
+            mcpProxyServerUrl.searchParams.set("mcpServerUuid", mcpServerUuid);
+          }
         }
 
         if (onNotification) {

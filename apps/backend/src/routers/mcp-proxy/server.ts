@@ -13,6 +13,7 @@ import { McpServerErrorStatusEnum, McpServerTypeEnum } from "@repo/zod-types";
 import express from "express";
 import { parse as shellParseArgs } from "shell-quote";
 import { findActualExecutable } from "spawn-rx";
+import { z } from "zod";
 
 import logger from "@/utils/logger";
 
@@ -248,6 +249,14 @@ const cleanupSession = async (sessionId: string) => {
 const createTransport = async (req: express.Request): Promise<Transport> => {
   const query = req.query;
   logger.info("Query parameters:", JSON.stringify(query));
+
+  if (query.mcpServerUuid !== undefined) {
+    const uuid = z.uuid().parse(query.mcpServerUuid);
+    const registeredServer = await mcpServersRepository.findByUuid(uuid);
+    if (!registeredServer || registeredServer.enabled === false) {
+      throw new Error("MCP server is unavailable");
+    }
+  }
 
   const transportType = query.transportType as string;
 

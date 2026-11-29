@@ -220,6 +220,7 @@ const formOauthIsBlank = (data: {
 // Define the form schema (includes UI-specific fields)
 export const createServerFormSchema = z
   .object({
+    enabled: z.boolean().optional(),
     name: z
       .string()
       .min(1, "validation:serverName.required")
@@ -299,6 +300,7 @@ export type CreateServerFormData = z.infer<typeof createServerFormSchema>;
 // Form schema for editing servers
 export const EditServerFormSchema = z
   .object({
+    enabled: z.boolean().optional(),
     name: z
       .string()
       .min(1, "validation:serverName.required")
@@ -377,6 +379,7 @@ export type EditServerFormData = z.infer<typeof EditServerFormSchema>;
 
 export const CreateMcpServerRequestSchema = z
   .object({
+    enabled: z.boolean().optional(),
     name: z
       .string()
       .min(1, "Name is required")
@@ -426,6 +429,7 @@ export const CreateMcpServerRequestSchema = z
   );
 
 export const McpServerSchema = z.object({
+  enabled: z.boolean().optional(),
   uuid: z.string(),
   name: z.string(),
   description: z.string().nullable(),
@@ -463,6 +467,7 @@ export const GetMcpServerResponseSchema = z.object({
 // Bulk import schemas
 export const BulkImportMcpServerSchema = z
   .object({
+    enabled: z.boolean().optional(),
     command: z.string().optional(),
     args: z.array(z.string()).optional(),
     env: z.record(z.string(), z.string()).optional(),
@@ -562,6 +567,7 @@ export const DeleteMcpServerResponseSchema = z.object({
 
 export const UpdateMcpServerRequestSchema = z
   .object({
+    enabled: z.boolean().optional(),
     uuid: z.string().uuid(),
     name: z
       .string()
@@ -636,6 +642,7 @@ export type UpdateMcpServerResponse = z.infer<
 
 // Repository-specific schemas
 export const McpServerCreateInputSchema = z.object({
+  enabled: z.boolean().optional(),
   name: z
     .string()
     .regex(
@@ -659,6 +666,7 @@ export const McpServerCreateInputSchema = z.object({
 });
 
 export const McpServerUpdateInputSchema = z.object({
+  enabled: z.boolean().optional(),
   uuid: z.string(),
   name: z
     .string()
@@ -688,6 +696,7 @@ export type McpServerUpdateInput = z.infer<typeof McpServerUpdateInputSchema>;
 
 // Database-specific schemas (raw database results with Date objects)
 export const DatabaseMcpServerSchema = z.object({
+  enabled: z.boolean().optional(),
   uuid: z.string(),
   name: z.string(),
   description: z.string().nullable(),

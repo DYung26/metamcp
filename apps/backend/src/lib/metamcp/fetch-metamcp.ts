@@ -45,6 +45,8 @@ export async function getMcpServers(
       );
     }
 
+    whereConditions.push(eq(mcpServersTable.enabled, true));
+
     // Always exclude servers with ERROR status (these are crashed servers)
     whereConditions.push(
       eq(mcpServersTable.error_status, McpServerErrorStatusEnum.enum.NONE),

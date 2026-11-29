@@ -11,6 +11,7 @@ export class McpServersSerializer {
       args: dbServer.args,
       env: dbServer.env,
       url: dbServer.url,
+      enabled: dbServer.enabled ?? true,
       error_status: dbServer.error_status,
       created_at: dbServer.created_at.toISOString(),
       bearerToken: dbServer.bearerToken,
