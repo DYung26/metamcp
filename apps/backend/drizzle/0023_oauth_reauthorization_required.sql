@@ -1,0 +1,1 @@
+ALTER TABLE "oauth_sessions" ADD COLUMN "reauthorization_required" boolean DEFAULT false NOT NULL;

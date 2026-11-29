@@ -1,4 +1,5 @@
 {
+  "reauthorizeOAuth": "Reauthorize OAuth",
   "title": "MCP Servers",
   "description": "Manage your MCP servers and their configurations",
   "descriptionLabel": "Description",

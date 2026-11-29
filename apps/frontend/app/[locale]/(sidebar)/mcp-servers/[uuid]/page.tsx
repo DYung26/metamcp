@@ -202,6 +202,23 @@ export default function McpServerDetailPage({
 
   // Get connection status display info
   const getConnectionStatusInfo = () => {
+    if (server?.enabled === false) {
+      return {
+        text: t("common:disabled"),
+        color: "text-muted-foreground",
+        icon: Server,
+      };
+    }
+    if (
+      server?.oauth_reauthorization_required &&
+      connection.connectionStatus !== "connected"
+    ) {
+      return {
+        text: t("mcp-servers:reauthorizeOAuth"),
+        color: "text-yellow-600 dark:text-yellow-400",
+        icon: Plug,
+      };
+    }
     // If server is in error state, show error status
     if (server?.error_status === McpServerErrorStatusEnum.enum.ERROR) {
       return {

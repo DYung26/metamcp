@@ -429,6 +429,7 @@ export const CreateMcpServerRequestSchema = z
   );
 
 export const McpServerSchema = z.object({
+  oauth_reauthorization_required: z.boolean().optional(),
   enabled: z.boolean().optional(),
   uuid: z.string(),
   name: z.string(),

@@ -211,6 +211,11 @@ export function McpServersList({ onRefresh }: McpServersListProps) {
         if (row.original.enabled === false) {
           return <Badge variant="secondary">{t("common:disabled")}</Badge>;
         }
+        if (row.original.oauth_reauthorization_required) {
+          return (
+            <Badge variant="warning">{t("mcp-servers:reauthorizeOAuth")}</Badge>
+          );
+        }
         const hasError = errorStatus === McpServerErrorStatusEnum.enum.ERROR;
         return (
           <div className="px-3 py-2">

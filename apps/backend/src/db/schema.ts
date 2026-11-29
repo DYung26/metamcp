@@ -116,6 +116,9 @@ export const oauthSessionsTable = pgTable(
     // `ext_expires_in`, ...) round-trip without `as unknown as` casts at
     // the call sites.
     tokens: jsonb("tokens").$type<UpstreamTokenResponse>(),
+    reauthorization_required: boolean("reauthorization_required")
+      .notNull()
+      .default(false),
     code_verifier: text("code_verifier"),
     // CSRF defence (RFC 6749 §10.12). Generated server-side at the
     // authorize-redirect step (`DbOAuthClientProvider.state()`), compared

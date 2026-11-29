@@ -94,6 +94,10 @@ async function doRefresh(
     return { status: "no_session" };
   }
 
+  if (session.reauthorization_required) {
+    return { status: "failed", error: "invalid_grant" };
+  }
+
   const currentTokens = session.tokens as
     | (OAuthTokens & { refresh_token?: string })
     | null;
@@ -153,6 +157,13 @@ async function doRefresh(
     });
   } catch (error) {
     if (error instanceof UpstreamTokenError) {
+      if (error.oauthError?.error === "invalid_grant") {
+        await oauthSessionsRepository.markReauthorizationRequired(
+          serverParams.uuid,
+          currentTokens.access_token,
+          currentTokens.refresh_token,
+        );
+      }
       logger.warn(
         `[oauth] proxy refresh failed — server=${serverParams.uuid} ` +
           `status=${error.status} error=${error.oauthError?.error ?? "unknown"}`,

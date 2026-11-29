@@ -4,6 +4,7 @@ vi.mock("../../db/repositories", () => ({
   oauthSessionsRepository: {
     findByMcpServerUuid: vi.fn(),
     upsert: vi.fn(),
+    markReauthorizationRequired: vi.fn(),
   },
 }));
 
@@ -32,6 +33,8 @@ describe("tryRefreshUpstreamTokens", () => {
       findByMcpServerUuid: repos.oauthSessionsRepository
         .findByMcpServerUuid as ReturnType<typeof vi.fn>,
       upsert: repos.oauthSessionsRepository.upsert as ReturnType<typeof vi.fn>,
+      markReauthorizationRequired:
+        repos.oauthSessionsRepository.markReauthorizationRequired,
     };
   };
 
@@ -237,9 +240,26 @@ describe("tryRefreshUpstreamTokens", () => {
     expect(second.status).toBe("failed");
   });
 
-  it("returns failed with upstream details when upstream rejects refresh", async () => {
-    const { tryRefreshUpstreamTokens, findByMcpServerUuid, upsert } =
+  it("skips refresh for a grant already flagged for reauthorization", async () => {
+    const { tryRefreshUpstreamTokens, findByMcpServerUuid } =
       await loadModule();
+    findByMcpServerUuid.mockResolvedValue({ reauthorization_required: true });
+    const fetch = vi.spyOn(globalThis, "fetch");
+
+    await expect(tryRefreshUpstreamTokens(SERVER)).resolves.toEqual({
+      status: "failed",
+      error: "invalid_grant",
+    });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("marks the current grant for reauthorization when upstream rejects refresh", async () => {
+    const {
+      tryRefreshUpstreamTokens,
+      findByMcpServerUuid,
+      upsert,
+      markReauthorizationRequired,
+    } = await loadModule();
     findByMcpServerUuid.mockResolvedValue({
       mcp_server_uuid: SERVER.uuid,
       client_information: {
@@ -267,6 +287,11 @@ describe("tryRefreshUpstreamTokens", () => {
     expect(result.status).toBe("failed");
     expect(result.error).toBe("invalid_grant");
     expect(result.upstreamStatus).toBe(400);
+    expect(markReauthorizationRequired).toHaveBeenCalledWith(
+      SERVER.uuid,
+      "OLD",
+      "RT_revoked",
+    );
     expect(upsert).not.toHaveBeenCalled();
   });
 });
