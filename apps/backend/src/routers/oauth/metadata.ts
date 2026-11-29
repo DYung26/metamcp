@@ -52,10 +52,7 @@ metadataRouter.get(PROTECTED_RESOURCE_METADATA_ROUTE, async (req, res) => {
 
     return res.json(metadata);
   } catch (error) {
-    logger.error(
-      "Error generating OAuth protected resource metadata:",
-      error,
-    );
+    logger.error("Error generating OAuth protected resource metadata:", error);
     return res.status(500).json({
       error: "internal_server_error",
       error_description: "Failed to generate OAuth metadata",

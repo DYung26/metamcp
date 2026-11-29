@@ -80,7 +80,9 @@ function isPrivateNetworkHost(hostname: string): boolean {
   const octets = normalized.split(".");
   if (octets.length === 4 && octets[0] === "172") {
     const secondOctet = Number(octets[1]);
-    return Number.isInteger(secondOctet) && secondOctet >= 16 && secondOctet <= 31;
+    return (
+      Number.isInteger(secondOctet) && secondOctet >= 16 && secondOctet <= 31
+    );
   }
 
   return false;
@@ -151,8 +153,26 @@ export function verifyClientSecret(
   return hash === storedHash;
 }
 
+const SLASH_CHAR_CODE = "/".charCodeAt(0);
+const ASCII_PRINTABLE_MIN = 0x20;
+const ASCII_DEL = 0x7f;
+
 function stripTrailingSlashes(url: string): string {
-  return url.replace(/\/+$/, "");
+  let end = url.length;
+  while (end > 0 && url.charCodeAt(end - 1) === SLASH_CHAR_CODE) {
+    end -= 1;
+  }
+  return end === url.length ? url : url.slice(0, end);
+}
+
+function hasControlCharacters(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code < ASCII_PRINTABLE_MIN || code === ASCII_DEL) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -213,7 +233,11 @@ export function resolveProtectedResourceUrl(
     return `${normalizedBaseUrl}/`;
   }
 
-  if (!suffix.startsWith("/") || suffix.includes("\\") || suffix.includes("//")) {
+  if (
+    !suffix.startsWith("/") ||
+    suffix.includes("\\") ||
+    suffix.includes("//")
+  ) {
     return null;
   }
 
@@ -227,7 +251,7 @@ export function resolveProtectedResourceUrl(
   if (
     decodedSuffix.includes("\\") ||
     decodedSuffix.includes("//") ||
-    /[\u0000-\u001f\u007f]/.test(decodedSuffix)
+    hasControlCharacters(decodedSuffix)
   ) {
     return null;
   }

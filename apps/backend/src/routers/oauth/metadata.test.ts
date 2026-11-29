@@ -8,10 +8,9 @@ vi.mock("@/utils/logger", () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
-const upsertClientMock = vi.fn().mockResolvedValue(undefined);
 vi.mock("../../db/repositories", () => ({
   oauthRepository: {
-    upsertClient: upsertClientMock,
+    upsertClient: vi.fn().mockResolvedValue(undefined),
   },
 }));
 
@@ -67,7 +66,9 @@ describe("OAuth discovery metadata and registration", () => {
         resource: string;
         authorization_servers: string[];
       };
-      expect(body.resource).toBe("https://vps-mcp.dyung.me/metamcp/unified/mcp");
+      expect(body.resource).toBe(
+        "https://vps-mcp.dyung.me/metamcp/unified/mcp",
+      );
       expect(body.authorization_servers).toEqual(["https://vps-mcp.dyung.me"]);
     } finally {
       await server.close();
@@ -96,10 +97,24 @@ describe("OAuth discovery metadata and registration", () => {
   it("rejects traversal segments in protected resource metadata paths", async () => {
     const server = await startRouterServer(metadataRouter);
     try {
-      const response = await fetch(
-        `${server.baseUrl}/.well-known/oauth-protected-resource/%2e%2e/secret`,
+      const url = new URL(server.baseUrl);
+      const statusCode = await new Promise<number | undefined>(
+        (resolve, reject) => {
+          const req = http.get(
+            {
+              hostname: url.hostname,
+              port: url.port,
+              path: "/.well-known/oauth-protected-resource/%2e%2e/secret",
+            },
+            (res) => {
+              res.resume();
+              resolve(res.statusCode);
+            },
+          );
+          req.on("error", reject);
+        },
       );
-      expect(response.status).toBe(400);
+      expect(statusCode).toBe(400);
     } finally {
       await server.close();
     }
