@@ -42,7 +42,7 @@ export function ToolManagement({
   const [mcpTools, setMcpTools] = useState<MCPTool[]>([]);
   const [loading, setLoading] = useState(false);
   const hasInitiallyFetched = useRef(false);
-  const { t } = useTranslations();
+  const { t, isLoading: translationsLoading } = useTranslations();
 
   // Get tRPC utils for cache invalidation
   const utils = trpc.useUtils();
@@ -80,6 +80,7 @@ export function ToolManagement({
 
   // Fetch tools from MCP server with pagination
   const fetchMCPTools = useCallback(async () => {
+    if (translationsLoading) return;
     setLoading(true);
     try {
       // Paginated tool fetching - load all pages automatically
@@ -132,15 +133,15 @@ export function ToolManagement({
     } finally {
       setLoading(false);
     }
-  }, [makeRequest, mcpServerUuid, saveToolsMutation, t]);
+  }, [makeRequest, mcpServerUuid, saveToolsMutation, t, translationsLoading]);
 
   // Auto-fetch tools when component mounts - but only once
   useEffect(() => {
-    if (!hasInitiallyFetched.current) {
+    if (!translationsLoading && !hasInitiallyFetched.current) {
       hasInitiallyFetched.current = true;
       fetchMCPTools();
     }
-  }, [fetchMCPTools]);
+  }, [fetchMCPTools, translationsLoading]);
 
   // Calculate tool counts for display
   const mcpToolCount = mcpTools.length;
@@ -181,7 +182,7 @@ export function ToolManagement({
             variant="outline"
             size="sm"
             onClick={fetchMCPTools}
-            disabled={loading}
+            disabled={loading || translationsLoading}
           >
             <RefreshCw
               className={`h-4 w-4 mr-2 ${loading ? "animate-spin" : ""}`}
@@ -197,7 +198,7 @@ export function ToolManagement({
           dbTools={dbTools}
           mcpTools={mcpTools}
           mcpServerUuid={mcpServerUuid}
-          loading={loading}
+          loading={loading || translationsLoading}
           onRefreshMcpTools={fetchMCPTools}
         />
       </div>
