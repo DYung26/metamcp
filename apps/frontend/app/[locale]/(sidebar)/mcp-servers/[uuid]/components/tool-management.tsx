@@ -146,8 +146,9 @@ export function ToolManagement({
   // Calculate tool counts for display
   const mcpToolCount = mcpTools.length;
   const dbToolCount = dbTools.length;
+  const savedToolNames = new Set(dbTools.map((tool) => tool.name));
   const newToolsCount = mcpTools.filter(
-    (mcpTool) => !dbTools.some((dbTool) => dbTool.name === mcpTool.name),
+    (tool) => !savedToolNames.has(tool.name),
   ).length;
 
   return (
