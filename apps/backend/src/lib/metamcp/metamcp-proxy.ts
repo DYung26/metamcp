@@ -609,6 +609,7 @@ export const createServer = async (
       const serverParamsMap = await getMcpServers(
         namespaceUuid,
         includeInactiveServers,
+        serverUuid,
       );
       const params = serverParamsMap[serverUuid];
       if (!params) {
