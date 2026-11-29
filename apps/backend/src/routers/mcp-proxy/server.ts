@@ -248,7 +248,6 @@ const cleanupSession = async (sessionId: string) => {
 
 const createTransport = async (req: express.Request): Promise<Transport> => {
   const query = req.query;
-  logger.info("Query parameters:", JSON.stringify(query));
 
   if (query.mcpServerUuid !== undefined) {
     const uuid = z.uuid().parse(query.mcpServerUuid);
@@ -338,10 +337,6 @@ const createTransport = async (req: express.Request): Promise<Transport> => {
       ...(matchingServer?.headers || {}),
       ...getHttpHeaders(req, transportType),
     };
-
-    logger.info(
-      `SSE transport: url=${url}, headers=${JSON.stringify(headers)}`,
-    );
 
     const transport = new SSEClientTransport(new URL(url), {
       eventSourceInit: {
