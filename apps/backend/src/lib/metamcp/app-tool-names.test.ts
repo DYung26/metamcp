@@ -37,6 +37,8 @@ describe("MCP app tool aliases", () => {
         tool("a__b__target", ["app"]),
         tool("b__target"),
         tool("a__reserved", ["app"]),
+        tool("private__cross-visibility", ["app"]),
+        tool("public__cross-visibility"),
       ],
       (name) => name === "reserved",
     );

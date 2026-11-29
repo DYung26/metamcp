@@ -7,8 +7,14 @@ export function getAppToolAliases(
   isReservedName: (name: string) => boolean,
 ): Map<string, string> {
   const names = new Set(tools.map((tool) => tool.name));
+  const upstreamNameCounts = new Map<string, number>();
+  for (const tool of tools) {
+    const name = parseToolName(tool.name)?.originalToolName;
+    if (name) {
+      upstreamNameCounts.set(name, (upstreamNameCounts.get(name) ?? 0) + 1);
+    }
+  }
   const aliases = new Map<string, string>();
-  const ambiguous = new Set<string>();
 
   for (const tool of tools) {
     const visibility = (tool._meta?.ui as { visibility?: unknown } | undefined)
@@ -22,13 +28,12 @@ export function getAppToolAliases(
       continue;
 
     const name = parseToolName(tool.name)?.originalToolName;
-    if (!name || names.has(name) || isReservedName(name) || ambiguous.has(name))
-      continue;
-
-    if (aliases.has(name)) {
-      aliases.delete(name);
-      ambiguous.add(name);
-    } else {
+    if (
+      name &&
+      upstreamNameCounts.get(name) === 1 &&
+      !names.has(name) &&
+      !isReservedName(name)
+    ) {
       aliases.set(name, tool.name);
     }
   }
