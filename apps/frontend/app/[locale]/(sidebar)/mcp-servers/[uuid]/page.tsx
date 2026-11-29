@@ -154,7 +154,7 @@ export default function McpServerDetailPage({
     onStdErrNotification: (notification) => {
       console.error("MCP StdErr:", notification);
     },
-    enabled: Boolean(server && !isLoading),
+    enabled: Boolean(server && server.enabled !== false && !isLoading),
   });
 
   // Auto-connect when hook is enabled and not already connected.
@@ -168,6 +168,7 @@ export default function McpServerDetailPage({
     if (
       connection &&
       server &&
+      server.enabled !== false &&
       !isLoading &&
       connection.connectionStatus === "disconnected"
     ) {
@@ -190,6 +191,8 @@ export default function McpServerDetailPage({
 
   // Handle manual connect/disconnect
   const handleConnectionToggle = () => {
+    if (server?.enabled === false) return;
+
     if (connection.connectionStatus === "connected") {
       connection.disconnect();
     } else {
@@ -445,7 +448,10 @@ export default function McpServerDetailPage({
                   variant="outline"
                   size="sm"
                   onClick={handleConnectionToggle}
-                  disabled={connection.connectionStatus === "connecting"}
+                  disabled={
+                    server.enabled === false ||
+                    connection.connectionStatus === "connecting"
+                  }
                   className="whitespace-nowrap flex-shrink-0"
                 >
                   {connection.connectionStatus === "connected"

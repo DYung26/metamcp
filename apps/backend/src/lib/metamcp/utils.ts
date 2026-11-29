@@ -92,6 +92,8 @@ export async function convertDbServerToParams(
   server: DatabaseMcpServer,
   oauthSessionOverride?: DatabaseOAuthSession | null,
 ): Promise<ServerParameters | null> {
+  if (server.enabled === false) return null;
+
   try {
     // Fetch OAuth tokens unless the caller already loaded them in a batch.
     const oauthSession =
@@ -165,6 +167,7 @@ export async function convertDbServerToParams(
 export async function convertDbServersToParams(
   servers: DatabaseMcpServer[],
 ): Promise<Record<string, ServerParameters>> {
+  servers = servers.filter((server) => server.enabled !== false);
   if (servers.length === 0) return {};
 
   let oauthSessions: DatabaseOAuthSession[];

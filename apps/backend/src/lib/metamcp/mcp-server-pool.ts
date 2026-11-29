@@ -263,6 +263,14 @@ export class McpServerPool {
     return this.activeClientsByServer.get(serverUuid)?.values().next().value;
   }
 
+  private disabledServers = new Set<string>();
+
+  async disableServer(serverUuid: string): Promise<void> {
+    this.disabledServers.add(serverUuid);
+    delete this.serverParamsCache[serverUuid];
+    await this.invalidateServerConnection("server-disabled", serverUuid);
+  }
+
   /**
    * Get or create a session for a specific MCP server
    */
@@ -272,6 +280,8 @@ export class McpServerPool {
     params: ServerParameters,
     namespaceUuid?: string,
   ): Promise<ConnectedClient | undefined> {
+    if (this.disabledServers.has(serverUuid)) return undefined;
+
     // Update server params cache
     this.serverParamsCache[serverUuid] = params;
 
@@ -535,6 +545,8 @@ export class McpServerPool {
     params: ServerParameters,
     namespaceUuid?: string,
   ): Promise<void> {
+    if (this.disabledServers.has(serverUuid)) return;
+
     // Don't create if we already have an idle session or are already creating one.
     // Both checks are synchronous (before any await) so they act as a pre-await
     // mutex, matching the pattern used by createIdleSessionAsync.
@@ -602,6 +614,8 @@ export class McpServerPool {
     params: ServerParameters,
     namespaceUuid?: string,
   ): void {
+    if (this.disabledServers.has(serverUuid)) return;
+
     // Don't create if we already have an idle session or are already creating one
     if (
       this.idleSessions[serverUuid] ||
@@ -949,6 +963,7 @@ export class McpServerPool {
     params: ServerParameters,
     namespaceUuid?: string,
   ): Promise<void> {
+    this.disabledServers.delete(serverUuid);
     logger.info(
       `Invalidating all pooled sessions for updated server ${serverUuid}`,
     );

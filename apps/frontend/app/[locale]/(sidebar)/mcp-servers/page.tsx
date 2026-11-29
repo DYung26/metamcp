@@ -55,6 +55,7 @@ export default function McpServersPage() {
     defaultValues: {
       name: "",
       description: "",
+      enabled: true,
       type: McpServerTypeEnum.enum.STDIO,
       command: "",
       args: "",
@@ -90,6 +91,7 @@ export default function McpServersPage() {
         const createdServer = data.data;
         if (
           createdServer &&
+          createdServer.enabled !== false &&
           (createdServer.type === McpServerTypeEnum.enum.SSE ||
             createdServer.type === McpServerTypeEnum.enum.STREAMABLE_HTTP)
         ) {
@@ -192,6 +194,7 @@ export default function McpServersPage() {
     const request: CreateMcpServerRequest = {
       name: data.name,
       description: data.description,
+      enabled: data.enabled,
       type: data.type,
       command: data.command,
       args: argsArray,
@@ -280,6 +283,11 @@ export default function McpServersPage() {
                       </FormItem>
                     )}
                   />
+
+                  <label className="flex items-center gap-2 text-sm">
+                    <input type="checkbox" {...form.register("enabled")} />
+                    {t("common:enabled")}
+                  </label>
 
                   <FormField
                     control={form.control}

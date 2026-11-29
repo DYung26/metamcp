@@ -62,6 +62,7 @@ export const mcpServersTable = pgTable(
       .notNull()
       .default(sql`'{}'::jsonb`),
     url: text("url"),
+    enabled: boolean("enabled").notNull().default(true),
     error_status: mcpServerErrorStatusEnum("error_status")
       .notNull()
       .default(McpServerErrorStatusEnum.enum.NONE),

@@ -99,6 +99,7 @@ export function ExportImportButtons() {
     servers.forEach((server) => {
       const config: Record<string, unknown> = {
         type: server.type.toUpperCase(),
+        ...(server.enabled === false ? { enabled: false } : {}),
       };
 
       if (server.description) {

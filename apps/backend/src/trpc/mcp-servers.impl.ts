@@ -159,6 +159,7 @@ export const mcpServersImplementations = {
             name: serverName,
             type: serverConfig.type || ("STDIO" as const),
             description: serverConfig.description || null,
+            enabled: serverConfig.enabled,
             command: serverConfig.command || null,
             args: serverConfig.args || [],
             env: serverConfig.env || {},
@@ -416,6 +417,10 @@ export const mcpServersImplementations = {
           success: false as const,
           message: "MCP server not found",
         };
+      }
+
+      if (updatedServer.enabled === false) {
+        await mcpServerPool.disableServer(updatedServer.uuid);
       }
 
       if (oauthClientInfo) {
