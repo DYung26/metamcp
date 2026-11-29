@@ -72,6 +72,7 @@ import {
 } from "./resource-uri";
 import { isRecoverableBackendError } from "./session-error";
 import { prioritizeAdminTools } from "./tool-list-prioritization";
+import { getAppToolAliases } from "./app-tool-names";
 import { parseToolName } from "./tool-name-parser";
 import { isToolAllowedInPartition, isToolInPartition } from "./tool-partition";
 import { toolsSyncCache } from "./tools-sync-cache";
@@ -676,7 +677,7 @@ export const createServer = async (
   // pagination. Large tool registries no longer require one enormous payload.
   const toolListSnapshots = new Map<
     string,
-    { result: ListToolsResult; expiresAt: number }
+    { result: ListToolsResult; appToolAliases: Map<string, string>; expiresAt: number }
   >();
   let latestToolListSnapshotId: string | undefined;
   let pendingToolListSnapshot: Promise<string> | undefined;
@@ -736,9 +737,30 @@ export const createServer = async (
       }
     }
 
+    // Widgets send upstream action names. Keep their app-only tools callable
+    // under those names while retaining canonical names for authorization.
+    const exposedNames = new Set(result.tools.map((tool) => tool.name));
+    const appToolAliases = getAppToolAliases(
+      namespaceTools,
+      isExposedAdminToolName,
+    );
+    const aliasesByToolName = new Map<string, string>();
+    for (const [alias, name] of appToolAliases) {
+      if (exposedNames.has(name)) {
+        aliasesByToolName.set(name, alias);
+      } else {
+        appToolAliases.delete(alias);
+      }
+    }
+    result.tools = result.tools.map((tool) => {
+      const alias = aliasesByToolName.get(tool.name);
+      return alias ? { ...tool, name: alias } : tool;
+    });
+
     const snapshotId = randomUUID();
     toolListSnapshots.set(snapshotId, {
       result,
+      appToolAliases,
       expiresAt: Date.now() + snapshotTtlMs,
     });
     latestToolListSnapshotId = snapshotId;
@@ -821,6 +843,14 @@ export const createServer = async (
   });
 
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
+    const latestSnapshot = latestToolListSnapshotId
+      ? toolListSnapshots.get(latestToolListSnapshotId)
+      : undefined;
+    const canonicalName = latestSnapshot?.appToolAliases.get(request.params.name);
+    if (canonicalName) {
+      request = { ...request, params: { ...request.params, name: canonicalName } };
+    }
+
     if (
       handlerContext.toolPartition &&
       !isToolAllowedInPartition(
