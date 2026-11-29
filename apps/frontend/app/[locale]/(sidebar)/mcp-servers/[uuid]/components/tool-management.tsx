@@ -80,6 +80,7 @@ export function ToolManagement({
 
   // Fetch tools from MCP server with pagination
   const fetchMCPTools = useCallback(async () => {
+    if (translationsLoading) return;
     setLoading(true);
     try {
       // Paginated tool fetching - load all pages automatically
@@ -132,7 +133,7 @@ export function ToolManagement({
     } finally {
       setLoading(false);
     }
-  }, [makeRequest, mcpServerUuid, saveToolsMutation, t]);
+  }, [makeRequest, mcpServerUuid, saveToolsMutation, t, translationsLoading]);
 
   // Auto-fetch tools when component mounts - but only once
   useEffect(() => {
@@ -197,7 +198,7 @@ export function ToolManagement({
           dbTools={dbTools}
           mcpTools={mcpTools}
           mcpServerUuid={mcpServerUuid}
-          loading={loading}
+          loading={loading || translationsLoading}
           onRefreshMcpTools={fetchMCPTools}
         />
       </div>
