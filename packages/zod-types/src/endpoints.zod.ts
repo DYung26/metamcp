@@ -107,6 +107,7 @@ export const EndpointSchema = z.object({
 
 // Extended endpoint schema with namespace details
 export const EndpointWithNamespaceSchema = EndpointSchema.extend({
+  effective_tool_partition_count: z.number().int().positive().optional(),
   namespace: NamespaceSchema,
 });
 

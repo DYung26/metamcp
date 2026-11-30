@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 export interface ToolPartition {
   index: number;
   total: number;
+  serverNames?: ReadonlySet<string>;
 }
 
 /**
@@ -14,6 +15,10 @@ export function isToolInPartition(
   toolName: string,
   partition: ToolPartition,
 ): boolean {
+  if (partition.serverNames) {
+    const separator = toolName.indexOf("__");
+    return separator !== -1 && partition.serverNames.has(toolName.slice(0, separator));
+  }
   const digest = createHash("sha256").update(toolName).digest();
   return digest.readUInt32BE(0) % partition.total === partition.index;
 }

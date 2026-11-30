@@ -251,7 +251,7 @@ export function EditNamespace({
                 htmlFor="edit-tool-partition-count"
                 className="text-sm font-medium"
               >
-                Tool-list partitions (1–100)
+                Minimum tool-list partitions (1–100)
               </label>
               <Input
                 id="edit-tool-partition-count"
@@ -265,8 +265,7 @@ export function EditNamespace({
                 disabled={isUpdating}
               />
               <p className="text-xs text-muted-foreground">
-                Set to 1 for a single connector. Larger namespaces can be split
-                across this many Streamable HTTP connector URLs.
+                Keep at 1 to let MetaMCP add partitions automatically as tools grow. Each server stays on one partition.
               </p>
             </div>
 

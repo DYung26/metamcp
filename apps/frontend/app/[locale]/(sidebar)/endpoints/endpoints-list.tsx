@@ -131,6 +131,24 @@ export function EndpointsList({ onRefresh }: EndpointsListProps) {
     return new Date(dateString).toLocaleString();
   };
 
+  const getPartitionUrls = (
+    endpoint: EndpointWithNamespace,
+    transport: "mcp" | "sse",
+    apiKey?: string,
+  ) => {
+    const count =
+      endpoint.effective_tool_partition_count ??
+      endpoint.namespace.tool_partition_count ??
+      1;
+    const base = `${getAppUrl()}/metamcp/${endpoint.name}/${transport}`;
+    return Array.from({ length: count }, (_, index) => {
+      const query = new URLSearchParams();
+      if (index > 0) query.set("toolPartition", String(index));
+      if (apiKey) query.set("api_key", apiKey);
+      return query.size > 0 ? `${base}?${query}` : base;
+    });
+  };
+
   // Define columns for the data table
   const columns: ColumnDef<EndpointWithNamespace>[] = [
     {
@@ -152,48 +170,35 @@ export function EndpointsList({ onRefresh }: EndpointsListProps) {
           <div className="space-y-1 px-3 py-2">
             <div className="font-medium">{endpoint.name}</div>
             <div className="text-xs text-muted-foreground space-y-1">
-              <div className="flex items-center gap-2">
-                <span>
-                  SSE: {getAppUrl()}/metamcp/{endpoint.name}/sse
-                </span>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-2 w-2 p-0 hover:bg-muted"
-                  onClick={() => {
-                    const url = `${getAppUrl()}/metamcp/${endpoint.name}/sse`;
-                    navigator.clipboard.writeText(url);
-                    toast.success(t("endpoints:list.sseUrlCopied"));
-                  }}
-                >
-                  <Copy className="h-2 w-2" />
-                </Button>
-              </div>
-              <div className="space-y-1">
-                <div className="font-medium">Streamable HTTP</div>
-                {Array.from(
-                  { length: endpoint.namespace.tool_partition_count ?? 1 },
-                  (_, index) => ({
-                    index,
-                    url: `${getAppUrl()}/metamcp/${endpoint.name}/mcp${(endpoint.namespace.tool_partition_count ?? 1) > 1 ? `?toolPartition=${index}` : ""}`,
-                  }),
-                ).map(({ index, url }) => (
-                  <div key={index} className="flex items-center gap-2">
-                    <span className="break-all">{url}</span>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="h-2 w-2 shrink-0 p-0 hover:bg-muted"
-                      onClick={() => {
-                        navigator.clipboard.writeText(url);
-                        toast.success(t("endpoints:list.shttpUrlCopied"));
-                      }}
-                    >
-                      <Copy className="h-2 w-2" />
-                    </Button>
+              {(["sse", "mcp"] as const).map((transport) => (
+                <div key={transport} className="space-y-1">
+                  <div className="font-medium">
+                    {transport === "mcp" ? "Streamable HTTP" : "SSE"}
                   </div>
-                ))}
-              </div>
+                  {getPartitionUrls(endpoint, transport).map((url) => (
+                    <div key={url} className="flex items-center gap-2">
+                      <span className="break-all">{url}</span>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-2 w-2 shrink-0 p-0 hover:bg-muted"
+                        onClick={() => {
+                          navigator.clipboard.writeText(url);
+                          toast.success(
+                            t(
+                              transport === "mcp"
+                                ? "endpoints:list.shttpUrlCopied"
+                                : "endpoints:list.sseUrlCopied",
+                            ),
+                          );
+                        }}
+                      >
+                        <Copy className="h-2 w-2" />
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              ))}
               <div className="flex items-center gap-2">
                 <span>
                   OpenAPI: {getAppUrl()}/metamcp/{endpoint.name}/api
@@ -313,17 +318,13 @@ export function EndpointsList({ onRefresh }: EndpointsListProps) {
         const endpoint = row.original;
 
         const copyFullSseUrl = () => {
-          const baseUrl = `${getAppUrl()}/metamcp/${endpoint.name}/sse`;
+          const baseUrl = getPartitionUrls(endpoint, "sse").join("\n");
           navigator.clipboard.writeText(baseUrl);
           toast.success(t("endpoints:list.sseUrlCopied"));
         };
 
         const copyFullShttpUrl = () => {
-          const baseUrl = Array.from(
-            { length: endpoint.namespace.tool_partition_count ?? 1 },
-            (_, index) =>
-              `${getAppUrl()}/metamcp/${endpoint.name}/mcp${(endpoint.namespace.tool_partition_count ?? 1) > 1 ? `?toolPartition=${index}` : ""}`,
-          ).join("\n");
+          const baseUrl = getPartitionUrls(endpoint, "mcp").join("\n");
           navigator.clipboard.writeText(baseUrl);
           toast.success(t("endpoints:list.shttpUrlCopied"));
         };
@@ -348,18 +349,14 @@ export function EndpointsList({ onRefresh }: EndpointsListProps) {
 
         const copyFullSseUrlWithApiKey = () => {
           const apiKey = getApiKey();
-          const baseUrl = `${getAppUrl()}/metamcp/${endpoint.name}/sse?api_key=${apiKey}`;
+          const baseUrl = getPartitionUrls(endpoint, "sse", apiKey).join("\n");
           navigator.clipboard.writeText(baseUrl);
           toast.success(t("endpoints:list.sseUrlWithApiKeyCopied"));
         };
 
         const copyFullShttpUrlWithApiKey = () => {
           const apiKey = getApiKey();
-          const baseUrl = Array.from(
-            { length: endpoint.namespace.tool_partition_count ?? 1 },
-            (_, index) =>
-              `${getAppUrl()}/metamcp/${endpoint.name}/mcp?${(endpoint.namespace.tool_partition_count ?? 1) > 1 ? `toolPartition=${index}&` : ""}api_key=${apiKey}`,
-          ).join("\n");
+          const baseUrl = getPartitionUrls(endpoint, "mcp", apiKey).join("\n");
           navigator.clipboard.writeText(baseUrl);
           toast.success(t("endpoints:list.shttpUrlWithApiKeyCopied"));
         };
