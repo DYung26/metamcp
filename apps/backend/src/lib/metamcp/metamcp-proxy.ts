@@ -91,7 +91,7 @@ const withDiscoveryConcurrency = createConcurrencyLimiter(
   maxConcurrentDiscoveryTasks,
 );
 
-const namespaceDiscoveryRefreshes = new Map<string, number>();
+const serverDiscoveryRefreshes = new Map<string, number>();
 const namespaceDiscoveryRefreshCooldownMs = Math.max(
   5_000,
   Number.parseInt(
@@ -323,15 +323,21 @@ export const createServer = async (
 
     // Refresh discovery asynchronously. A slow or unavailable backend cannot
     // hold up this tools/list response; concurrent requests share the cooldown.
-    const lastRefresh = namespaceDiscoveryRefreshes.get(namespaceUuid) || 0;
-    if (Date.now() - lastRefresh >= namespaceDiscoveryRefreshCooldownMs) {
-      namespaceDiscoveryRefreshes.set(namespaceUuid, Date.now());
+    const now = Date.now();
+    const serversToRefresh = serverEntries.filter(([serverUuid]) => {
+      const key = `${namespaceUuid}:${serverUuid}`;
+      const lastRefresh = serverDiscoveryRefreshes.get(key) ?? 0;
+      if (now - lastRefresh < namespaceDiscoveryRefreshCooldownMs) return false;
+      serverDiscoveryRefreshes.set(key, now);
+      return true;
+    });
+    if (serversToRefresh.length > 0) {
       void (async () => {
         const forwardedHeadersByServer = context.clientRequestHeaders
           ? extractForwardedHeaders(context.clientRequestHeaders, serverParams)
           : {};
         await Promise.allSettled(
-          serverEntries.map(async ([serverUuid, params]) =>
+          serversToRefresh.map(async ([serverUuid, params]) =>
             withDiscoveryConcurrency(async () => {
               if (isSameServerInstance(params, serverUuid)) return;
               const effectiveParams = forwardedHeadersByServer[serverUuid]
@@ -419,7 +425,7 @@ export const createServer = async (
     }
 
     logger.info(
-      `tools/list served ${allTools.length} persisted tools for namespace ${namespaceUuid} in ${(performance.now() - startTime).toFixed(2)}ms; background refresh ${Date.now() - lastRefresh >= namespaceDiscoveryRefreshCooldownMs ? "scheduled" : "cooldown"}`,
+      `tools/list served ${allTools.length} persisted tools for namespace ${namespaceUuid} in ${(performance.now() - startTime).toFixed(2)}ms; background refresh ${serversToRefresh.length > 0 ? "scheduled" : "cooldown"}`,
     );
     return { tools: allTools };
   };
