@@ -208,7 +208,7 @@ export default function NamespacesPage() {
                     htmlFor="tool-partition-count"
                     className="text-sm font-medium"
                   >
-                    Tool-list partitions (1–100)
+                    Minimum tool-list partitions (1–100)
                   </label>
                   <Input
                     id="tool-partition-count"
@@ -221,8 +221,7 @@ export default function NamespacesPage() {
                     })}
                   />
                   <p className="text-xs text-muted-foreground">
-                    Set to 1 for a single connector. Larger namespaces can be
-                    split across this many Streamable HTTP connector URLs.
+                    Keep at 1 to let MetaMCP add partitions automatically as tools grow. Each server stays on one partition.
                   </p>
                   {form.formState.errors.tool_partition_count && (
                     <p className="text-sm text-red-500">

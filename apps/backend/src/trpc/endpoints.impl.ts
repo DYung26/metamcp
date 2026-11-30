@@ -19,6 +19,8 @@ import {
 } from "../db/repositories";
 import { EndpointsSerializer } from "../db/serializers";
 
+import { getNamespaceServerToolCounts, planNamespacePartitions } from "../lib/metamcp/server-partitions";
+
 const apiKeysRepository = new ApiKeysRepository();
 
 export const endpointsImplementations = {
@@ -166,9 +168,21 @@ export const endpointsImplementations = {
       const endpoints =
         await endpointsRepository.findAllAccessibleToUserWithNamespaces(userId);
 
+      const inventory = await getNamespaceServerToolCounts(
+        [...new Set(endpoints.map((endpoint) => endpoint.namespace_uuid))],
+      );
+      const data = EndpointsSerializer.serializeEndpointWithNamespaceList(endpoints)
+        .map((endpoint) => ({
+          ...endpoint,
+          effective_tool_partition_count: planNamespacePartitions(
+            inventory.get(endpoint.namespace_uuid) ?? [],
+            endpoint.namespace.tool_partition_count ?? 1,
+            endpoint.enable_metamcp_admin_tools ?? false,
+          ).length,
+        }));
       return {
         success: true as const,
-        data: EndpointsSerializer.serializeEndpointWithNamespaceList(endpoints),
+        data,
         message: "Endpoints retrieved successfully",
       };
     } catch (error) {

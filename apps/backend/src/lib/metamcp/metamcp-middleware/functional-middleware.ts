@@ -1,3 +1,4 @@
+import type { ToolPartition } from "../tool-partition";
 import {
   CallToolRequest,
   CallToolResult,
@@ -12,7 +13,7 @@ export interface MetaMCPHandlerContext {
   /** Raw headers from the client request, used for per-server header forwarding */
   clientRequestHeaders?: Record<string, string>;
   endpointName: string;
-  toolPartition?: { index: number; total: number };
+  toolPartition?: ToolPartition;
   auth?: {
     method: "api_key" | "oauth" | "none";
     apiKeyUuid?: string;

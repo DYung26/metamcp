@@ -75,6 +75,7 @@ import { getToolListSnapshotId, readToolListCursor, writeToolListCursor } from "
 import { prioritizeAdminTools } from "./tool-list-prioritization";
 import { getAppToolAliases } from "./app-tool-names";
 import { parseToolName } from "./tool-name-parser";
+import { maxExposedTools } from "./server-partitions";
 import { isToolAllowedInPartition, isToolInPartition } from "./tool-partition";
 import { toolsSyncCache } from "./tools-sync-cache";
 import { sanitizeName } from "./utils";
@@ -98,14 +99,6 @@ const namespaceDiscoveryRefreshCooldownMs = Math.max(
     10,
   ) || 30000,
 );
-
-const configuredToolListLimit = Number.parseInt(
-  process.env.MCP_TOOLS_LIST_MAX_TOOLS || "1000",
-  10,
-);
-const maxExposedTools = Number.isFinite(configuredToolListLimit)
-  ? Math.max(1, Math.min(configuredToolListLimit, 1000))
-  : 1000;
 
 async function withTimeout<T>(
   promise: Promise<T>,
@@ -260,13 +253,24 @@ export const createServer = async (
     toolPartition: requestContext?.toolPartition,
   };
 
+  const getScopedMcpServers = async (...args: Parameters<typeof getMcpServers>) => {
+    const servers = await getMcpServers(...args);
+    const assignedServers = handlerContext.toolPartition?.serverNames;
+    if (!assignedServers) return servers;
+    return Object.fromEntries(
+      Object.entries(servers).filter(([uuid, server]) =>
+        assignedServers.has(sanitizeName(server.name || uuid).split("__", 1)[0]),
+      ),
+    );
+  };
+
   // Original List Tools Handler
   const originalListToolsHandler: ListToolsHandler = async (
     request,
     context,
   ) => {
     const startTime = performance.now();
-    const serverParams = await getMcpServers(
+    const serverParams = await getScopedMcpServers(
       context.namespaceUuid,
       includeInactiveServers,
     );
@@ -440,7 +444,7 @@ export const createServer = async (
     if (!clientForTool || !serverUuid) {
       try {
         // Get all MCP servers for this namespace
-        const serverParams = await getMcpServers(
+        const serverParams = await getScopedMcpServers(
           namespaceUuid,
           includeInactiveServers,
         );
@@ -608,7 +612,7 @@ export const createServer = async (
       await mcpServerPool.invalidateServerConnection(sessionId, serverUuid);
       delete toolToClient[name];
 
-      const serverParamsMap = await getMcpServers(
+      const serverParamsMap = await getScopedMcpServers(
         namespaceUuid,
         includeInactiveServers,
         serverUuid,
@@ -690,13 +694,13 @@ export const createServer = async (
     ) || 60000,
   );
   const configuredPageSize = Number.parseInt(
-    process.env.MCP_TOOLS_LIST_PAGE_SIZE || "100",
+    process.env.MCP_TOOLS_LIST_PAGE_SIZE || "250",
     10,
   );
   const toolListPageSize =
     Number.isFinite(configuredPageSize) && configuredPageSize > 0
       ? Math.min(configuredPageSize, 500)
-      : 100;
+      : 250;
 
   const createToolListSnapshot = async (
     request: Parameters<typeof listToolsWithMiddleware>[0],
@@ -720,8 +724,13 @@ export const createServer = async (
         partitionTools,
         adminTools,
         maxExposedTools,
-        { partitioned: true },
+        { partitioned: !partition.serverNames },
       );
+      if (partition.serverNames && partitionTools.length + adminTools.length > maxExposedTools) {
+        logger.warn(
+          `Namespace ${namespaceUuid} partition ${partition.index + 1} contains ${partitionTools.length + adminTools.length} tools and exceeds the ${maxExposedTools}-tool limit.`,
+        );
+      }
       logger.info(
         `Namespace ${namespaceUuid} exposes partition ${partition.index + 1}/${partition.total}: ${result.tools.length}/${totalToolCount} tools.`,
       );
@@ -908,7 +917,7 @@ export const createServer = async (
 
   // List Prompts Handler
   server.setRequestHandler(ListPromptsRequestSchema, async (request) => {
-    const serverParams = await getMcpServers(
+    const serverParams = await getScopedMcpServers(
       namespaceUuid,
       includeInactiveServers,
     );
@@ -1056,7 +1065,7 @@ export const createServer = async (
 
   // List Resources Handler
   server.setRequestHandler(ListResourcesRequestSchema, async (request) => {
-    const serverParams = await getMcpServers(
+    const serverParams = await getScopedMcpServers(
       namespaceUuid,
       includeInactiveServers,
     );
@@ -1212,7 +1221,7 @@ export const createServer = async (
     let serverUuid = cachedServerUuids?.values().next().value;
     let serverParams: Awaited<ReturnType<typeof getMcpServers>> | undefined;
     const getServerParams = async () => {
-      serverParams ??= await getMcpServers(
+      serverParams ??= await getScopedMcpServers(
         namespaceUuid,
         includeInactiveServers,
       );
@@ -1361,7 +1370,7 @@ export const createServer = async (
   server.setRequestHandler(
     ListResourceTemplatesRequestSchema,
     async (request) => {
-      const serverParams = await getMcpServers(
+      const serverParams = await getScopedMcpServers(
         namespaceUuid,
         includeInactiveServers,
       );

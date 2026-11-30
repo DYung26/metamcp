@@ -16,6 +16,9 @@ import { MetaMCPHandlerContext } from "../../lib/metamcp/metamcp-middleware/func
 import { metaMcpServerPool } from "../../lib/metamcp/metamcp-server-pool";
 import { SessionLifetimeManagerImpl } from "../../lib/session-lifetime-manager";
 
+import type { ToolPartition } from "../../lib/metamcp/tool-partition";
+import { resolveToolPartition } from "./resolve-tool-partition";
+
 const sseRouter = express.Router();
 
 // Session lifetime manager for SSE sessions
@@ -23,9 +26,11 @@ const sessionManager = new SessionLifetimeManagerImpl<Transport>("SSE");
 
 function getRequestContext(
   req: ApiKeyAuthenticatedRequest,
-): Pick<MetaMCPHandlerContext, "endpointName" | "auth"> {
+  toolPartition: ToolPartition,
+): Pick<MetaMCPHandlerContext, "endpointName" | "auth" | "toolPartition"> {
   return {
     endpointName: req.endpointName,
+    toolPartition,
     auth: {
       method: req.authMethod || "none",
       apiKeyUuid: req.apiKeyUuid,
@@ -77,6 +82,8 @@ sseRouter.get(
     const { namespaceUuid, endpointName } = authReq;
 
     try {
+      const toolPartition = await resolveToolPartition(req, res);
+      if (!toolPartition) return;
       logger.info(
         `New public endpoint SSE connection request for ${endpointName} -> namespace ${namespaceUuid}`,
       );
@@ -104,7 +111,7 @@ sseRouter.get(
         false,
         clientRequestHeaders,
         adminTools,
-        getRequestContext(authReq),
+        getRequestContext(authReq, toolPartition),
       );
       if (!mcpServerInstance) {
         throw new Error("Failed to get MetaMCP server instance from pool");
