@@ -1,11 +1,10 @@
-import { randomUUID } from "node:crypto";
-
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { RequestOptions } from "@modelcontextprotocol/sdk/shared/protocol.js";
 import {
   CallToolRequestSchema,
   CallToolResult,
   CompatibilityCallToolResultSchema,
+  ErrorCode,
   GetPromptRequestSchema,
   GetPromptResultSchema,
   ListPromptsRequestSchema,
@@ -19,6 +18,7 @@ import {
   ListToolsRequestSchema,
   ListToolsResult,
   ListToolsResultSchema,
+  McpError,
   ReadResourceRequestSchema,
   ReadResourceResultSchema,
   ResourceTemplate,
@@ -71,6 +71,7 @@ import {
   getToolUiResourceUris,
 } from "./resource-uri";
 import { isRecoverableBackendError } from "./session-error";
+import { getToolListSnapshotId, readToolListCursor, writeToolListCursor } from "./tool-list-cursor";
 import { prioritizeAdminTools } from "./tool-list-prioritization";
 import { getAppToolAliases } from "./app-tool-names";
 import { parseToolName } from "./tool-name-parser";
@@ -757,7 +758,15 @@ export const createServer = async (
       return alias ? { ...tool, name: alias } : tool;
     });
 
-    const snapshotId = randomUUID();
+    // Database row order can differ between connections. Keep admin tools first,
+    // and use deterministic ordering within each group.
+    const compareTools = (a: Tool, b: Tool) =>
+      a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+    result.tools = [
+      ...result.tools.slice(0, adminTools.length).sort(compareTools),
+      ...result.tools.slice(adminTools.length).sort(compareTools),
+    ];
+    const snapshotId = getToolListSnapshotId(result.tools);
     toolListSnapshots.set(snapshotId, {
       result,
       appToolAliases,
@@ -774,51 +783,20 @@ export const createServer = async (
   };
 
   server.setRequestHandler(ListToolsRequestSchema, async (request) => {
-    let snapshotId: string | undefined;
-    let offset = 0;
     const cursor = request.params?.cursor;
-
-    if (cursor) {
-      try {
-        const decoded = JSON.parse(
-          Buffer.from(cursor, "base64url").toString("utf8"),
-        ) as {
-          snapshotId?: string;
-          offset?: number;
-        };
-        if (
-          typeof decoded.snapshotId === "string" &&
-          Number.isSafeInteger(decoded.offset) &&
-          (decoded.offset ?? -1) >= 0
-        ) {
-          snapshotId = decoded.snapshotId;
-          offset = decoded.offset ?? 0;
-        }
-      } catch {
-        // Invalid cursors start a fresh snapshot.
-      }
-    }
-
+    const continuation = cursor === undefined ? undefined : readToolListCursor(cursor);
+    let snapshotId = continuation?.snapshotId ?? latestToolListSnapshotId;
     let snapshot = snapshotId ? toolListSnapshots.get(snapshotId) : undefined;
     if (!snapshot || snapshot.expiresAt <= Date.now()) {
-      if (cursor) offset = 0;
-      const latest = latestToolListSnapshotId
-        ? toolListSnapshots.get(latestToolListSnapshotId)
-        : undefined;
-      if (!cursor && latest && latest.expiresAt > Date.now()) {
-        snapshotId = latestToolListSnapshotId;
-        snapshot = latest;
-      } else {
-        if (!pendingToolListSnapshot) {
-          pendingToolListSnapshot = createToolListSnapshot(request).finally(
-            () => {
-              pendingToolListSnapshot = undefined;
-            },
-          );
-        }
-        snapshotId = await pendingToolListSnapshot;
-        snapshot = toolListSnapshots.get(snapshotId);
+      if (!pendingToolListSnapshot) {
+        pendingToolListSnapshot = createToolListSnapshot(request).finally(
+          () => {
+            pendingToolListSnapshot = undefined;
+          },
+        );
       }
+      snapshotId = await pendingToolListSnapshot;
+      snapshot = toolListSnapshots.get(snapshotId);
     }
 
     if (!snapshot || !snapshotId) {
@@ -826,13 +804,18 @@ export const createServer = async (
     }
 
     const tools = snapshot.result.tools;
+    const offset = continuation?.offset ?? 0;
+    if (continuation && (snapshotId !== continuation.snapshotId || offset >= tools.length)) {
+      throw new McpError(
+        ErrorCode.InvalidParams,
+        "Tools/list cursor no longer matches the available tools. Start a new listing without a cursor.",
+      );
+    }
     const page = tools.slice(offset, offset + toolListPageSize);
     const nextOffset = offset + page.length;
     const nextCursor =
       nextOffset < tools.length
-        ? Buffer.from(
-            JSON.stringify({ snapshotId, offset: nextOffset }),
-          ).toString("base64url")
+        ? writeToolListCursor(snapshotId, nextOffset)
         : undefined;
 
     return {
