@@ -11,11 +11,25 @@ if (!DATABASE_URL) {
   throw new Error("DATABASE_URL is not set");
 }
 
-// Use an explicit pg Pool so we can attach a global error handler.
+function getPositiveEnvInt(name: string, fallback: number): number {
+  const value = Number(process.env[name] ?? "");
+  return Number.isSafeInteger(value) && value > 0 ? value : fallback;
+}
+
+// Use an explicit pg Pool so we can attach a global error handler and tune
+// pool sizing + TCP keepalive for concurrent multi-agent workloads.
 // This prevents unhandled 'error' events from bringing down the Node process
 // when the database terminates idle connections (e.g., during maintenance).
 export const pool = new Pool({
   connectionString: DATABASE_URL,
+  max: getPositiveEnvInt("PG_POOL_MAX", 30),
+  idleTimeoutMillis: getPositiveEnvInt("PG_POOL_IDLE_TIMEOUT_MS", 30_000),
+  connectionTimeoutMillis: getPositiveEnvInt(
+    "PG_POOL_CONNECTION_TIMEOUT_MS",
+    10_000,
+  ),
+  keepAlive: true,
+  keepAliveInitialDelayMillis: 10_000,
   ...(POSTGRES_CA_CERT && {
     ssl: {
       ca: POSTGRES_CA_CERT,
