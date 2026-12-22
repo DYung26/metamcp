@@ -20,8 +20,38 @@ export interface McpServerPoolStatus {
   maxConnectionsPerServer?: number;
 }
 
-function getPositiveEnvInteger(name: string, fallback: number): number {
-  const value = Number(process.env[name] ?? "");
+export type InvalidateServerConnectionScope = "session" | "server";
+
+export interface InvalidateServerConnectionOptions {
+  /**
+   * "session" drops only the physical connection leased by `sessionId` (and
+   * any sibling sessions leasing that exact same physical client), leaving
+   * other healthy connections for `serverUuid` untouched.
+   * "server" (default) drops every pooled and idle connection for `serverUuid`.
+   */
+  scope?: InvalidateServerConnectionScope;
+}
+
+const DEFAULT_MAX_TOTAL_CONNECTIONS = 500;
+const DEFAULT_MAX_CONNECTIONS_PER_SERVER = 100;
+
+export function parseConnectionLimitEnv(
+  name: string,
+  fallback: number,
+): number {
+  const raw = process.env[name]?.trim();
+  if (!raw) return fallback;
+  const normalized = raw.toLowerCase();
+  if (
+    normalized === "0" ||
+    normalized === "-1" ||
+    normalized === "unlimited" ||
+    normalized === "none" ||
+    normalized === "infinity"
+  ) {
+    return Number.POSITIVE_INFINITY;
+  }
+  const value = Number(raw);
   return Number.isSafeInteger(value) && value > 0 ? value : fallback;
 }
 
@@ -102,13 +132,13 @@ export class McpServerPool {
 
   private constructor(
     defaultIdleCount: number = 1,
-    maxTotalConnections: number = getPositiveEnvInteger(
+    maxTotalConnections: number = parseConnectionLimitEnv(
       "MAX_TOTAL_CONNECTIONS",
-      100,
+      DEFAULT_MAX_TOTAL_CONNECTIONS,
     ),
-    maxConnectionsPerServer: number = getPositiveEnvInteger(
+    maxConnectionsPerServer: number = parseConnectionLimitEnv(
       "MAX_CONNECTIONS_PER_SERVER",
-      5,
+      DEFAULT_MAX_CONNECTIONS_PER_SERVER,
     ),
   ) {
     this.defaultIdleCount = defaultIdleCount;
@@ -126,12 +156,18 @@ export class McpServerPool {
     maxConnectionsPerServer?: number,
   ): McpServerPool {
     if (!McpServerPool.instance) {
-      const maxConn = getPositiveEnvInteger("MAX_TOTAL_CONNECTIONS", 100);
+      const maxConn = parseConnectionLimitEnv(
+        "MAX_TOTAL_CONNECTIONS",
+        DEFAULT_MAX_TOTAL_CONNECTIONS,
+      );
       McpServerPool.instance = new McpServerPool(
         defaultIdleCount,
         maxConn,
         maxConnectionsPerServer ??
-          getPositiveEnvInteger("MAX_CONNECTIONS_PER_SERVER", 5),
+          parseConnectionLimitEnv(
+            "MAX_CONNECTIONS_PER_SERVER",
+            DEFAULT_MAX_CONNECTIONS_PER_SERVER,
+          ),
       );
     }
     return McpServerPool.instance;
@@ -242,6 +278,9 @@ export class McpServerPool {
    * Check if we can create another connection for a specific server
    */
   private canCreateConnectionForServer(serverUuid: string): boolean {
+    if (!Number.isFinite(this.maxConnectionsPerServer)) {
+      return true;
+    }
     const count = this.countConnectionsForServer(serverUuid);
     if (count >= this.maxConnectionsPerServer) {
       logger.warn(
@@ -279,6 +318,7 @@ export class McpServerPool {
     serverUuid: string,
     params: ServerParameters,
     namespaceUuid?: string,
+    options?: { requireFreshConnection?: boolean },
   ): Promise<ConnectedClient | undefined> {
     if (this.disabledServers.has(serverUuid)) return undefined;
 
@@ -300,8 +340,12 @@ export class McpServerPool {
 
     // Check if we have an idle session for this server that we can convert.
     // Skip idle reuse for servers with forward_headers since each client may
-    // need unique credentials forwarded to the backend MCP server.
-    if (!serverRequiresForwardedHeaders(params)) {
+    // need unique credentials forwarded to the backend MCP server, and when
+    // recovery explicitly requires a fresh connection.
+    if (
+      !options?.requireFreshConnection &&
+      !serverRequiresForwardedHeaders(params)
+    ) {
       const idleClient = this.idleSessions[serverUuid];
       if (idleClient) {
         // Convert idle session to active session
@@ -363,10 +407,12 @@ export class McpServerPool {
 
     // No idle session available — check per-server cap before spawning
     if (!this.canCreateConnectionForServer(serverUuid)) {
-      // Never share a connection that carries per-client forwarded credentials.
-      const reusable = serverRequiresForwardedHeaders(params)
-        ? undefined
-        : this.findOldestActiveConnectionForServer(serverUuid);
+      // Never share a connection that carries per-client forwarded credentials,
+      // and never fall back to a cached sibling when recovery requires a fresh connection.
+      const reusable =
+        options?.requireFreshConnection || serverRequiresForwardedHeaders(params)
+          ? undefined
+          : this.findOldestActiveConnectionForServer(serverUuid);
       if (reusable) {
         logger.info(
           `Reusing existing connection for server ${serverUuid} (at per-server cap ${this.maxConnectionsPerServer})`,
@@ -399,10 +445,12 @@ export class McpServerPool {
     }
     if (!newClient) {
       // Capacity may have been consumed by a concurrent request. Reuse an
-      // already-active compatible connection rather than dropping this server.
-      const reusable = serverRequiresForwardedHeaders(params)
-        ? undefined
-        : this.findOldestActiveConnectionForServer(serverUuid);
+      // already-active compatible connection rather than dropping this server,
+      // unless recovery explicitly requires a fresh connection.
+      const reusable =
+        options?.requireFreshConnection || serverRequiresForwardedHeaders(params)
+          ? undefined
+          : this.findOldestActiveConnectionForServer(serverUuid);
       if (reusable) {
         this.retainConnection(reusable);
         this.addSessionConnection(sessionId, serverUuid, reusable);
@@ -850,6 +898,9 @@ export class McpServerPool {
    * Check if we can create a new connection (respects maxTotalConnections limit)
    */
   private canCreateConnection(): boolean {
+    if (!Number.isFinite(this.maxTotalConnections)) {
+      return true;
+    }
     const total = this.getTotalConnectionCount();
     if (total >= this.maxTotalConnections) {
       logger.warn(
@@ -915,7 +966,65 @@ export class McpServerPool {
   async invalidateServerConnection(
     sessionId: string,
     serverUuid: string,
+    options?: InvalidateServerConnectionOptions,
   ): Promise<void> {
+    const scope = options?.scope ?? "server";
+
+    if (scope === "session") {
+      const targetClient = this.activeSessions[sessionId]?.[serverUuid];
+      const clientsToCleanup = new Set<ConnectedClient>();
+
+      if (targetClient) {
+        clientsToCleanup.add(targetClient);
+        const sessionIds = this.sessionsByServer.get(serverUuid);
+        for (const sid of sessionIds ? [...sessionIds] : []) {
+          if (this.activeSessions[sid]?.[serverUuid] === targetClient) {
+            this.removeSessionConnection(sid, serverUuid);
+          }
+        }
+        this.connectionRefCounts.delete(targetClient);
+        this.removeActiveConnection(serverUuid, targetClient);
+      }
+
+      // Also drop any prewarmed idle client and mark in-flight idle/connect
+      // attempts stale so the immediate retry in getSession() establishes a
+      // fresh backend connection instead of leasing a potentially stale
+      // pre-restart client. Healthy active connections held by sibling
+      // sessions remain untouched.
+      this.serverConnectionGenerations[serverUuid] =
+        (this.serverConnectionGenerations[serverUuid] ?? 0) + 1;
+      this.creatingIdleSessions.delete(serverUuid);
+      this.pendingConnectionPromises.delete(serverUuid);
+      const idleClient = this.idleSessions[serverUuid];
+      if (idleClient) {
+        clientsToCleanup.add(idleClient);
+        delete this.idleSessions[serverUuid];
+        this.connectionRefCounts.delete(idleClient);
+      }
+
+      if (clientsToCleanup.size === 0) {
+        return;
+      }
+
+      await Promise.allSettled(
+        Array.from(clientsToCleanup, async (client) => {
+          try {
+            await client.cleanup();
+          } catch (error) {
+            logger.error(
+              `Error cleaning up invalidated session connection for ${serverUuid}:`,
+              error,
+            );
+          }
+        }),
+      );
+
+      logger.warn(
+        `Invalidated ${clientsToCleanup.size} pooled backend connection(s) for server ${serverUuid} (scoped to session ${sessionId})`,
+      );
+      return;
+    }
+
     this.serverConnectionGenerations[serverUuid] =
       (this.serverConnectionGenerations[serverUuid] ?? 0) + 1;
     this.pendingConnectionPromises.delete(serverUuid);

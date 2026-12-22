@@ -79,12 +79,14 @@ describe("requestWithSessionRecovery", () => {
     expect(pool.invalidateServerConnection).toHaveBeenCalledWith(
       "session-abc",
       "server-1",
+      { scope: "session" },
     );
     expect(pool.getSession).toHaveBeenCalledWith(
       "session-abc",
       "server-1",
       params,
       "ns-1",
+      { requireFreshConnection: true },
     );
     expect(onFreshSession).toHaveBeenCalledWith(fresh);
     expect(attempt).toHaveBeenNthCalledWith(1, stale);
@@ -133,6 +135,7 @@ describe("requestWithSessionRecovery", () => {
       "server-1",
       params,
       "ns-1",
+      { requireFreshConnection: true },
     );
   });
 

@@ -612,10 +612,12 @@ export const createServer = async (
       }
 
       logger.warn(
-        `Backend connection lost for server ${serverUuid} on tool "${name}"; invalidating pool and retrying once.`,
+        `Backend connection lost for server ${serverUuid} on tool "${name}"; invalidating session connection and retrying once.`,
       );
 
-      await mcpServerPool.invalidateServerConnection(sessionId, serverUuid);
+      await mcpServerPool.invalidateServerConnection(sessionId, serverUuid, {
+        scope: "session",
+      });
       delete toolToClient[name];
 
       const serverParamsMap = await getScopedMcpServers(
@@ -635,6 +637,7 @@ export const createServer = async (
         serverUuid,
         params,
         namespaceUuid,
+        { requireFreshConnection: true },
       );
       if (!freshSession) {
         throw new Error(
