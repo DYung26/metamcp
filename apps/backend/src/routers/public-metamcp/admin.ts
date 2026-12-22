@@ -5,6 +5,7 @@ import { lookupEndpoint } from "@/middleware/lookup-endpoint-middleware";
 import logger from "@/utils/logger";
 
 import { mcpServersRepository } from "../../db/repositories";
+import { mcpServerPool } from "../../lib/metamcp/mcp-server-pool";
 import { serverErrorTracker } from "../../lib/metamcp/server-error-tracker";
 import { initializeIdleServers } from "../../lib/startup";
 
@@ -32,8 +33,8 @@ adminRouter.post(
       const resetResults: string[] = [];
 
       if (serverUuid) {
-        // Reset specific server
-        await serverErrorTracker.resetServerErrorState(serverUuid);
+        // Reset specific server (including circuit breaker)
+        await mcpServerPool.resetServerErrorState(serverUuid);
         resetResults.push(serverUuid);
         logger.info(`Admin API: Reset error state for server ${serverUuid}`);
       } else {
@@ -44,12 +45,13 @@ adminRouter.post(
         );
 
         for (const server of errorServers) {
-          await serverErrorTracker.resetServerErrorState(server.uuid);
+          await mcpServerPool.resetServerErrorState(server.uuid);
           resetResults.push(server.name || server.uuid);
         }
 
-        // Also clear all in-memory crash counters
+        // Also clear all in-memory crash counters and circuit breakers
         serverErrorTracker.resetAllAttempts();
+        mcpServerPool.resetAllCircuitBreakers();
 
         logger.info(
           `Admin API: Reset ${resetResults.length} servers from ERROR state: ${resetResults.join(", ")}`,

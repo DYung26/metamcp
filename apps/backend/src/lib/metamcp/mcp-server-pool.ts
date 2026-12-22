@@ -514,7 +514,12 @@ export class McpServerPool {
     params: ServerParameters,
     namespaceUuid?: string,
   ): Promise<ConnectedClient | undefined> {
-    const permit = this.connectionCircuitBreaker.tryAcquire(params.uuid);
+    // Servers with forward_headers carry per-client credentials, so one
+    // caller's auth failure must not open a server-wide circuit breaker.
+    const useCircuitBreaker = !serverRequiresForwardedHeaders(params);
+    const permit = useCircuitBreaker
+      ? this.connectionCircuitBreaker.tryAcquire(params.uuid)
+      : { allowed: true, isProbe: false };
     if (!permit.allowed) {
       logger.debug(
         `Skipping connection for server ${params.name} (${params.uuid}) - circuit breaker open${
@@ -528,7 +533,7 @@ export class McpServerPool {
 
     // Reserve global and per-server capacity synchronously before the first await.
     if (!this.reserveConnection(params.uuid)) {
-      if (permit.isProbe) {
+      if (useCircuitBreaker && permit.isProbe) {
         this.connectionCircuitBreaker.releaseProbe(params.uuid);
       }
       logger.warn(
@@ -584,17 +589,22 @@ export class McpServerPool {
           }
         },
       );
+      const isCurrentGeneration =
+        (this.serverConnectionGenerations[params.uuid] ?? 0) === generation;
+
       if (!connectedClient) {
-        const state = this.connectionCircuitBreaker.recordFailure(params.uuid);
-        logger.warn(
-          `Circuit breaker opened for server ${params.name} (${params.uuid}) after ${state.consecutiveFailures} consecutive failure(s); backing off for ${Math.round(state.delayMs / 1000)}s`,
-        );
+        if (useCircuitBreaker && isCurrentGeneration) {
+          const state = this.connectionCircuitBreaker.recordFailure(
+            params.uuid,
+          );
+          logger.warn(
+            `Circuit breaker opened for server ${params.name} (${params.uuid}) after ${state.consecutiveFailures} consecutive failure(s); backing off for ${Math.round(state.delayMs / 1000)}s`,
+          );
+        }
         return undefined;
       }
 
-      this.connectionCircuitBreaker.recordSuccess(params.uuid);
-
-      if ((this.serverConnectionGenerations[params.uuid] ?? 0) !== generation) {
+      if (!isCurrentGeneration) {
         await connectedClient.cleanup().catch((error) => {
           logger.error(
             `Error cleaning up stale connection for ${params.uuid}:`,
@@ -604,12 +614,20 @@ export class McpServerPool {
         return undefined;
       }
 
+      if (useCircuitBreaker) {
+        this.connectionCircuitBreaker.recordSuccess(params.uuid);
+      }
+
       return connectedClient;
     } catch (error) {
-      const state = this.connectionCircuitBreaker.recordFailure(params.uuid);
-      logger.warn(
-        `Circuit breaker opened for server ${params.name} (${params.uuid}) after ${state.consecutiveFailures} consecutive failure(s); backing off for ${Math.round(state.delayMs / 1000)}s`,
-      );
+      const isCurrentGeneration =
+        (this.serverConnectionGenerations[params.uuid] ?? 0) === generation;
+      if (useCircuitBreaker && isCurrentGeneration) {
+        const state = this.connectionCircuitBreaker.recordFailure(params.uuid);
+        logger.warn(
+          `Circuit breaker opened for server ${params.name} (${params.uuid}) after ${state.consecutiveFailures} consecutive failure(s); backing off for ${Math.round(state.delayMs / 1000)}s`,
+        );
+      }
       throw error;
     } finally {
       this.releaseConnectionReservation(params.uuid);
@@ -1059,6 +1077,7 @@ export class McpServerPool {
 
     this.serverConnectionGenerations[serverUuid] =
       (this.serverConnectionGenerations[serverUuid] ?? 0) + 1;
+    this.connectionCircuitBreaker.reset(serverUuid);
     this.pendingConnectionPromises.delete(serverUuid);
     const clients = new Set<ConnectedClient>();
     const sessionIds = this.sessionsByServer.get(serverUuid);
@@ -1214,6 +1233,7 @@ export class McpServerPool {
   private async cleanupServerSessions(serverUuid: string): Promise<void> {
     this.serverConnectionGenerations[serverUuid] =
       (this.serverConnectionGenerations[serverUuid] ?? 0) + 1;
+    this.connectionCircuitBreaker.reset(serverUuid);
     this.pendingConnectionPromises.delete(serverUuid);
     this.creatingIdleSessions.delete(serverUuid);
     const clients = new Set<ConnectedClient>();
@@ -1263,6 +1283,13 @@ export class McpServerPool {
     await serverErrorTracker.resetServerErrorState(serverUuid);
 
     logger.info(`Reset error state for server ${serverUuid}`);
+  }
+
+  /**
+   * Reset all circuit breakers (e.g., on admin bulk error reset)
+   */
+  resetAllCircuitBreakers(): void {
+    this.connectionCircuitBreaker.clear();
   }
 
   /**
