@@ -543,6 +543,7 @@ export class McpServerPool {
     }
 
     const generation = this.serverConnectionGenerations[params.uuid] ?? 0;
+    let probeSettled = false;
     try {
       logger.info(
         `Creating new connection for server ${params.name} (${params.uuid}) with namespace: ${namespaceUuid || "none"}`,
@@ -594,6 +595,7 @@ export class McpServerPool {
 
       if (!connectedClient) {
         if (useCircuitBreaker && isCurrentGeneration) {
+          probeSettled = true;
           const state = this.connectionCircuitBreaker.recordFailure(
             params.uuid,
           );
@@ -615,6 +617,7 @@ export class McpServerPool {
       }
 
       if (useCircuitBreaker) {
+        probeSettled = true;
         this.connectionCircuitBreaker.recordSuccess(params.uuid);
       }
 
@@ -623,6 +626,7 @@ export class McpServerPool {
       const isCurrentGeneration =
         (this.serverConnectionGenerations[params.uuid] ?? 0) === generation;
       if (useCircuitBreaker && isCurrentGeneration) {
+        probeSettled = true;
         const state = this.connectionCircuitBreaker.recordFailure(params.uuid);
         logger.warn(
           `Circuit breaker opened for server ${params.name} (${params.uuid}) after ${state.consecutiveFailures} consecutive failure(s); backing off for ${Math.round(state.delayMs / 1000)}s`,
@@ -630,6 +634,9 @@ export class McpServerPool {
       }
       throw error;
     } finally {
+      if (useCircuitBreaker && permit.isProbe && !probeSettled) {
+        this.connectionCircuitBreaker.releaseProbe(params.uuid);
+      }
       this.releaseConnectionReservation(params.uuid);
     }
   }
