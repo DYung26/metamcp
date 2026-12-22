@@ -369,4 +369,44 @@ describe("McpServerPool connection accounting", () => {
     await pool.cleanupSession("session-b");
     expect(client.cleanup).toHaveBeenCalledTimes(1);
   });
+
+  it("session-scoped invalidation preserves healthy sibling connections for the same server", async () => {
+    const pool = createPool(10, 5);
+    const clientA = makeClient();
+    const clientB = makeClient();
+    vi.mocked(connectMetaMcpClient)
+      .mockResolvedValueOnce(clientA)
+      .mockResolvedValueOnce(clientB);
+
+    await pool.getSession("session-a", "server-a", makeParams("server-a"));
+    await pool.getSession("session-b", "server-a", makeParams("server-a"));
+    expect(pool.getPoolStatus().perServerCounts?.["server-a"]).toBe(2);
+
+    await pool.invalidateServerConnection("session-a", "server-a", {
+      scope: "session",
+    });
+
+    expect(clientA.cleanup).toHaveBeenCalledTimes(1);
+    expect(clientB.cleanup).not.toHaveBeenCalled();
+    expect(pool.getPoolStatus().perServerCounts?.["server-a"]).toBe(1);
+    expect(pool.getSessionConnections("session-a")?.["server-a"]).toBeUndefined();
+    expect(pool.getSessionConnections("session-b")?.["server-a"]).toBe(clientB);
+
+    await pool.cleanupAll();
+    expect(clientB.cleanup).toHaveBeenCalledTimes(1);
+  });
+
+  it("supports unlimited connection caps via Infinity", async () => {
+    const pool = createPool(Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY);
+    vi.mocked(connectMetaMcpClient).mockImplementation(async () => makeClient());
+
+    for (let i = 0; i < 12; i += 1) {
+      await pool.getSession(`session-${i}`, "server-a", makeParams("server-a"));
+    }
+
+    expect(pool.getPoolStatus().active).toBe(12);
+    expect(pool.getPoolStatus().perServerCounts?.["server-a"]).toBe(12);
+
+    await pool.cleanupAll();
+  });
 });

@@ -13,6 +13,7 @@ export interface RecoverySessionPool {
   invalidateServerConnection(
     sessionId: string,
     serverUuid: string,
+    options?: { scope?: "session" | "server" },
   ): Promise<void>;
   getSession(
     sessionId: string,
@@ -75,7 +76,7 @@ export async function requestWithSessionRecovery<T>(
     }
 
     logger.warn(
-      `Backend connection lost for server ${opts.serverUuid} (${opts.serverName}) on ${opts.operation}; invalidating pool and retrying once. (envelope: ${
+      `Backend connection lost for server ${opts.serverUuid} (${opts.serverName}) on ${opts.operation}; invalidating session connection and retrying once. (envelope: ${
         error instanceof Error ? error.message : String(error)
       })`,
     );
@@ -94,7 +95,11 @@ export async function requestWithSessionRecovery<T>(
     }
     if (!params) throw error;
 
-    await opts.pool.invalidateServerConnection(opts.sessionId, opts.serverUuid);
+    await opts.pool.invalidateServerConnection(
+      opts.sessionId,
+      opts.serverUuid,
+      { scope: "session" },
+    );
 
     const fresh = await opts.pool.getSession(
       opts.sessionId,
