@@ -340,8 +340,12 @@ export class McpServerPool {
 
     // Check if we have an idle session for this server that we can convert.
     // Skip idle reuse for servers with forward_headers since each client may
-    // need unique credentials forwarded to the backend MCP server.
-    if (!serverRequiresForwardedHeaders(params)) {
+    // need unique credentials forwarded to the backend MCP server, and when
+    // recovery explicitly requires a fresh connection.
+    if (
+      !options?.requireFreshConnection &&
+      !serverRequiresForwardedHeaders(params)
+    ) {
       const idleClient = this.idleSessions[serverUuid];
       if (idleClient) {
         // Convert idle session to active session
