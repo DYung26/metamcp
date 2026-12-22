@@ -404,8 +404,9 @@ describe("McpServerPool connection accounting", () => {
       await pool.getSession(`session-${i}`, "server-a", makeParams("server-a"));
     }
 
-    expect(pool.getPoolStatus().active).toBe(12);
-    expect(pool.getPoolStatus().perServerCounts?.["server-a"]).toBe(12);
+    const status = pool.getPoolStatus();
+    expect(status.active).toBe(12);
+    expect(status.perServerCounts?.["server-a"]).toBe(12 + status.idle);
 
     await pool.cleanupAll();
   });

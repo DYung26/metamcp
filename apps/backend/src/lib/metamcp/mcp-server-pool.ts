@@ -963,33 +963,50 @@ export class McpServerPool {
 
     if (scope === "session") {
       const targetClient = this.activeSessions[sessionId]?.[serverUuid];
-      if (!targetClient) {
+      const clientsToCleanup = new Set<ConnectedClient>();
+
+      if (targetClient) {
+        clientsToCleanup.add(targetClient);
+        const sessionIds = this.sessionsByServer.get(serverUuid);
+        for (const sid of sessionIds ? [...sessionIds] : []) {
+          if (this.activeSessions[sid]?.[serverUuid] === targetClient) {
+            this.removeSessionConnection(sid, serverUuid);
+          }
+        }
+        this.connectionRefCounts.delete(targetClient);
+        this.removeActiveConnection(serverUuid, targetClient);
+      }
+
+      // Also drop any prewarmed idle client for this server so the immediate
+      // retry in getSession() establishes a fresh backend connection instead of
+      // leasing a potentially stale pre-restart idle client. Healthy active
+      // connections held by sibling sessions remain untouched.
+      const idleClient = this.idleSessions[serverUuid];
+      if (idleClient) {
+        clientsToCleanup.add(idleClient);
+        delete this.idleSessions[serverUuid];
+        this.connectionRefCounts.delete(idleClient);
+      }
+
+      if (clientsToCleanup.size === 0) {
         return;
       }
 
-      const sessionIds = this.sessionsByServer.get(serverUuid);
-      for (const sid of sessionIds ? [...sessionIds] : []) {
-        if (this.activeSessions[sid]?.[serverUuid] === targetClient) {
-          this.removeSessionConnection(sid, serverUuid);
-        }
-      }
-      if (this.idleSessions[serverUuid] === targetClient) {
-        delete this.idleSessions[serverUuid];
-      }
-      this.connectionRefCounts.delete(targetClient);
-      this.removeActiveConnection(serverUuid, targetClient);
-
-      try {
-        await targetClient.cleanup();
-      } catch (error) {
-        logger.error(
-          `Error cleaning up invalidated session connection for ${serverUuid}:`,
-          error,
-        );
-      }
+      await Promise.allSettled(
+        Array.from(clientsToCleanup, async (client) => {
+          try {
+            await client.cleanup();
+          } catch (error) {
+            logger.error(
+              `Error cleaning up invalidated session connection for ${serverUuid}:`,
+              error,
+            );
+          }
+        }),
+      );
 
       logger.warn(
-        `Invalidated 1 pooled backend connection for server ${serverUuid} (scoped to session ${sessionId})`,
+        `Invalidated ${clientsToCleanup.size} pooled backend connection(s) for server ${serverUuid} (scoped to session ${sessionId})`,
       );
       return;
     }
