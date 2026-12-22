@@ -16,6 +16,49 @@ import { metamcpLogStore } from "./log-store";
 import { serverErrorTracker } from "./server-error-tracker";
 import { resolveEnvVariables } from "./utils";
 
+const FAST_FAIL_NETWORK_CODES = new Set([
+  "ECONNREFUSED",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "ENOTFOUND",
+  "UND_ERR_CONNECT_TIMEOUT",
+  "DEPTH_ZERO_SELF_SIGNED_CERT",
+  "ERR_TLS_CERT_ALTNAME_INVALID",
+]);
+
+const FAST_FAIL_HTTP_STATUSES = new Set([502, 503, 504]);
+
+/**
+ * Returns true when an HTTP/SSE connection error indicates the upstream is
+ * currently unreachable or returning a gateway error. In these cases, tight
+ * 5s retry loops inside connectMetaMcpClient stall discovery past its 10s
+ * timeout; failing fast lets McpServerPool's circuit breaker handle backoff.
+ */
+export function isFastFailNetworkError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const err = error as {
+    code?: unknown;
+    status?: unknown;
+    cause?: unknown;
+  };
+  if (typeof err.code === "string" && FAST_FAIL_NETWORK_CODES.has(err.code)) {
+    return true;
+  }
+  if (typeof err.code === "number" && FAST_FAIL_HTTP_STATUSES.has(err.code)) {
+    return true;
+  }
+  if (
+    typeof err.status === "number" &&
+    FAST_FAIL_HTTP_STATUSES.has(err.status)
+  ) {
+    return true;
+  }
+  if (err.cause && err.cause !== error) {
+    return isFastFailNetworkError(err.cause);
+  }
+  return false;
+}
+
 const sleep = (time: number) =>
   new Promise<void>((resolve) => setTimeout(() => resolve(), time));
 
@@ -454,6 +497,13 @@ export const connectMetaMcpClient = async (
             recoveryError,
           );
         }
+      }
+
+      // 3. Fail fast on immediate network/gateway errors for HTTP servers so
+      //    probes don't stall for 10-15s in tight 5s retry loops; the pool's
+      //    circuit breaker handles exponential backoff across attempts.
+      if (isHttpServer && isFastFailNetworkError(error)) {
+        return undefined;
       }
 
       count++;
