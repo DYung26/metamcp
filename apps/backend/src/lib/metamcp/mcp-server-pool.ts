@@ -1240,7 +1240,7 @@ export class McpServerPool {
   private async cleanupServerSessions(serverUuid: string): Promise<void> {
     this.serverConnectionGenerations[serverUuid] =
       (this.serverConnectionGenerations[serverUuid] ?? 0) + 1;
-    this.connectionCircuitBreaker.reset(serverUuid);
+    this.connectionCircuitBreaker.recordFailure(serverUuid);
     this.pendingConnectionPromises.delete(serverUuid);
     this.creatingIdleSessions.delete(serverUuid);
     const clients = new Set<ConnectedClient>();
