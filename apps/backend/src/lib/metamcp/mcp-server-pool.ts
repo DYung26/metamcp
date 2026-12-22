@@ -318,6 +318,7 @@ export class McpServerPool {
     serverUuid: string,
     params: ServerParameters,
     namespaceUuid?: string,
+    options?: { requireFreshConnection?: boolean },
   ): Promise<ConnectedClient | undefined> {
     if (this.disabledServers.has(serverUuid)) return undefined;
 
@@ -402,10 +403,12 @@ export class McpServerPool {
 
     // No idle session available — check per-server cap before spawning
     if (!this.canCreateConnectionForServer(serverUuid)) {
-      // Never share a connection that carries per-client forwarded credentials.
-      const reusable = serverRequiresForwardedHeaders(params)
-        ? undefined
-        : this.findOldestActiveConnectionForServer(serverUuid);
+      // Never share a connection that carries per-client forwarded credentials,
+      // and never fall back to a cached sibling when recovery requires a fresh connection.
+      const reusable =
+        options?.requireFreshConnection || serverRequiresForwardedHeaders(params)
+          ? undefined
+          : this.findOldestActiveConnectionForServer(serverUuid);
       if (reusable) {
         logger.info(
           `Reusing existing connection for server ${serverUuid} (at per-server cap ${this.maxConnectionsPerServer})`,
@@ -438,10 +441,12 @@ export class McpServerPool {
     }
     if (!newClient) {
       // Capacity may have been consumed by a concurrent request. Reuse an
-      // already-active compatible connection rather than dropping this server.
-      const reusable = serverRequiresForwardedHeaders(params)
-        ? undefined
-        : this.findOldestActiveConnectionForServer(serverUuid);
+      // already-active compatible connection rather than dropping this server,
+      // unless recovery explicitly requires a fresh connection.
+      const reusable =
+        options?.requireFreshConnection || serverRequiresForwardedHeaders(params)
+          ? undefined
+          : this.findOldestActiveConnectionForServer(serverUuid);
       if (reusable) {
         this.retainConnection(reusable);
         this.addSessionConnection(sessionId, serverUuid, reusable);

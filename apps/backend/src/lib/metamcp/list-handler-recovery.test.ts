@@ -86,6 +86,7 @@ describe("requestWithSessionRecovery", () => {
       "server-1",
       params,
       "ns-1",
+      { requireFreshConnection: true },
     );
     expect(onFreshSession).toHaveBeenCalledWith(fresh);
     expect(attempt).toHaveBeenNthCalledWith(1, stale);
@@ -134,6 +135,7 @@ describe("requestWithSessionRecovery", () => {
       "server-1",
       params,
       "ns-1",
+      { requireFreshConnection: true },
     );
   });
 

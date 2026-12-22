@@ -371,7 +371,12 @@ describe("McpServerPool connection accounting", () => {
   });
 
   it("session-scoped invalidation preserves healthy sibling connections for the same server", async () => {
-    const pool = createPool(10, 5);
+    const PoolCtor = McpServerPool as unknown as new (
+      defaultIdleCount: number,
+      maxTotalConnections: number,
+      maxConnectionsPerServer: number,
+    ) => McpServerPool;
+    const pool = new PoolCtor(0, 10, 5);
     const clientA = makeClient();
     const clientB = makeClient();
     vi.mocked(connectMetaMcpClient)

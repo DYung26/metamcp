@@ -637,6 +637,7 @@ export const createServer = async (
         serverUuid,
         params,
         namespaceUuid,
+        { requireFreshConnection: true },
       );
       if (!freshSession) {
         throw new Error(

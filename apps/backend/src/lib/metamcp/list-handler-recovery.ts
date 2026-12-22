@@ -20,6 +20,7 @@ export interface RecoverySessionPool {
     serverUuid: string,
     params: ServerParameters,
     namespaceUuid?: string,
+    options?: { requireFreshConnection?: boolean },
   ): Promise<ConnectedClient | undefined>;
 }
 
@@ -106,6 +107,7 @@ export async function requestWithSessionRecovery<T>(
       opts.serverUuid,
       params,
       opts.namespaceUuid,
+      { requireFreshConnection: true },
     );
     if (!fresh) {
       throw new Error(
