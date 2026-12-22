@@ -977,10 +977,15 @@ export class McpServerPool {
         this.removeActiveConnection(serverUuid, targetClient);
       }
 
-      // Also drop any prewarmed idle client for this server so the immediate
-      // retry in getSession() establishes a fresh backend connection instead of
-      // leasing a potentially stale pre-restart idle client. Healthy active
-      // connections held by sibling sessions remain untouched.
+      // Also drop any prewarmed idle client and mark in-flight idle/connect
+      // attempts stale so the immediate retry in getSession() establishes a
+      // fresh backend connection instead of leasing a potentially stale
+      // pre-restart client. Healthy active connections held by sibling
+      // sessions remain untouched.
+      this.serverConnectionGenerations[serverUuid] =
+        (this.serverConnectionGenerations[serverUuid] ?? 0) + 1;
+      this.creatingIdleSessions.delete(serverUuid);
+      this.pendingConnectionPromises.delete(serverUuid);
       const idleClient = this.idleSessions[serverUuid];
       if (idleClient) {
         clientsToCleanup.add(idleClient);
