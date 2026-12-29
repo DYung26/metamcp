@@ -201,6 +201,46 @@ streamableHttpRouter.get(
         metaMcpServerPool.touchSession(sessionId);
         logger.info(`Found session ${sessionId}, handling request`);
         normalizeStreamableHttpAcceptHeader(req);
+
+        // Flush SSE headers and send an initial comment + periodic keepalives
+        // so reverse proxies (Next.js rewrite proxy, Cloudflare Tunnel) do not
+        // buffer the 200 response or time out idle Streamable HTTP GET streams.
+        const originalWriteHead = res.writeHead.bind(res);
+        let keepaliveTimer: NodeJS.Timeout | undefined;
+        const clearKeepalive = () => {
+          if (keepaliveTimer) {
+            clearInterval(keepaliveTimer);
+            keepaliveTimer = undefined;
+          }
+        };
+        res.once("close", clearKeepalive);
+        res.once("finish", clearKeepalive);
+        res.writeHead = ((...args: Parameters<typeof res.writeHead>) => {
+          const result = originalWriteHead(...args);
+          const statusCode =
+            typeof args[0] === "number" ? args[0] : res.statusCode;
+          const contentType = String(res.getHeader("content-type") ?? "");
+          if (
+            statusCode === 200 &&
+            contentType.includes("text/event-stream") &&
+            !res.writableEnded
+          ) {
+            res.flushHeaders();
+            res.write(": connected\n\n");
+            if (!keepaliveTimer) {
+              keepaliveTimer = setInterval(() => {
+                if (!res.writableEnded && !res.destroyed) {
+                  res.write(": keepalive\n\n");
+                } else {
+                  clearKeepalive();
+                }
+              }, 30_000);
+              keepaliveTimer.unref?.();
+            }
+          }
+          return result;
+        }) as typeof res.writeHead;
+
         await transport.handleRequest(req, res);
       }
     } catch (error) {
