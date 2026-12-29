@@ -10,6 +10,7 @@
     "required": "O nome do server é obrigatório",
     "invalidCharacters": "O nome do server deve conter apenas letras, números, underscores e hifens",
     "consecutiveUnderscores": "O nome do server não pode conter underscores consecutivos",
+    "tooLong": "O nome do server deve ter no máximo 32 caracteres",
     "alreadyExists": "O nome do server já existe. Nomes de server devem ser únicos dentro do seu escopo."
   },
   "command": {

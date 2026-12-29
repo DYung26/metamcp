@@ -217,18 +217,39 @@ const formOauthIsBlank = (data: {
   (data.oauth_token_endpoint_auth_method === undefined ||
     data.oauth_token_endpoint_auth_method === "none");
 
+export const MCP_SERVER_NAME_MAX_LENGTH = 32;
+
+export const McpServerNameSchema = z
+  .string()
+  .min(1, "Name is required")
+  .max(
+    MCP_SERVER_NAME_MAX_LENGTH,
+    `Server name must be at most ${MCP_SERVER_NAME_MAX_LENGTH} characters`,
+  )
+  .regex(
+    /^[a-zA-Z0-9_-]+$/,
+    "Server name must only contain letters, numbers, underscores, and hyphens",
+  )
+  .refine(
+    (value) => !/_{2,}/.test(value),
+    "Server name cannot contain consecutive underscores",
+  );
+
+const McpServerFormNameSchema = z
+  .string()
+  .min(1, "validation:serverName.required")
+  .max(MCP_SERVER_NAME_MAX_LENGTH, "validation:serverName.tooLong")
+  .regex(/^[a-zA-Z0-9_-]+$/, "validation:serverName.invalidCharacters")
+  .refine(
+    (value) => !/_{2,}/.test(value),
+    "validation:serverName.consecutiveUnderscores",
+  );
+
 // Define the form schema (includes UI-specific fields)
 export const createServerFormSchema = z
   .object({
     enabled: z.boolean().optional(),
-    name: z
-      .string()
-      .min(1, "validation:serverName.required")
-      .regex(/^[a-zA-Z0-9_-]+$/, "validation:serverName.invalidCharacters")
-      .refine(
-        (value) => !/_{2,}/.test(value),
-        "validation:serverName.consecutiveUnderscores",
-      ),
+    name: McpServerFormNameSchema,
     description: z.string().optional(),
     type: McpServerTypeEnum,
     command: z.string().optional(),
@@ -301,14 +322,7 @@ export type CreateServerFormData = z.infer<typeof createServerFormSchema>;
 export const EditServerFormSchema = z
   .object({
     enabled: z.boolean().optional(),
-    name: z
-      .string()
-      .min(1, "validation:serverName.required")
-      .regex(/^[a-zA-Z0-9_-]+$/, "validation:serverName.invalidCharacters")
-      .refine(
-        (value) => !/_{2,}/.test(value),
-        "validation:serverName.consecutiveUnderscores",
-      ),
+    name: McpServerFormNameSchema,
     description: z.string().optional(),
     type: McpServerTypeEnum,
     command: z.string().optional(),
@@ -380,17 +394,7 @@ export type EditServerFormData = z.infer<typeof EditServerFormSchema>;
 export const CreateMcpServerRequestSchema = z
   .object({
     enabled: z.boolean().optional(),
-    name: z
-      .string()
-      .min(1, "Name is required")
-      .regex(
-        /^[a-zA-Z0-9_-]+$/,
-        "Server name must only contain letters, numbers, underscores, and hyphens",
-      )
-      .refine(
-        (value) => !/_{2,}/.test(value),
-        "Server name cannot contain consecutive underscores",
-      ),
+    name: McpServerNameSchema,
     description: z.string().optional(),
     type: McpServerTypeEnum,
     command: z.string().optional(),
@@ -570,17 +574,7 @@ export const UpdateMcpServerRequestSchema = z
   .object({
     enabled: z.boolean().optional(),
     uuid: z.string().uuid(),
-    name: z
-      .string()
-      .min(1, "Name is required")
-      .regex(
-        /^[a-zA-Z0-9_-]+$/,
-        "Server name must only contain letters, numbers, underscores, and hyphens",
-      )
-      .refine(
-        (value) => !/_{2,}/.test(value),
-        "Server name cannot contain consecutive underscores",
-      ),
+    name: McpServerNameSchema,
     description: z.string().optional(),
     type: McpServerTypeEnum,
     command: z.string().optional(),
@@ -644,16 +638,7 @@ export type UpdateMcpServerResponse = z.infer<
 // Repository-specific schemas
 export const McpServerCreateInputSchema = z.object({
   enabled: z.boolean().optional(),
-  name: z
-    .string()
-    .regex(
-      /^[a-zA-Z0-9_-]+$/,
-      "Server name must only contain letters, numbers, underscores, and hyphens",
-    )
-    .refine(
-      (value) => !/_{2,}/.test(value),
-      "Server name cannot contain consecutive underscores",
-    ),
+  name: McpServerNameSchema,
   description: z.string().nullable().optional(),
   type: McpServerTypeEnum,
   command: z.string().nullable().optional(),
@@ -669,17 +654,7 @@ export const McpServerCreateInputSchema = z.object({
 export const McpServerUpdateInputSchema = z.object({
   enabled: z.boolean().optional(),
   uuid: z.string(),
-  name: z
-    .string()
-    .regex(
-      /^[a-zA-Z0-9_-]+$/,
-      "Server name must only contain letters, numbers, underscores, and hyphens",
-    )
-    .refine(
-      (value) => !/_{2,}/.test(value),
-      "Server name cannot contain consecutive underscores",
-    )
-    .optional(),
+  name: McpServerNameSchema.optional(),
   description: z.string().nullable().optional(),
   type: McpServerTypeEnum.optional(),
   command: z.string().nullable().optional(),

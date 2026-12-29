@@ -1,3 +1,13 @@
+import {
+  CreateMcpServerRequestSchema,
+  createServerFormSchema,
+  EditServerFormSchema,
+  MCP_SERVER_NAME_MAX_LENGTH,
+  McpServerCreateInputSchema,
+  McpServerNameSchema,
+  McpServerUpdateInputSchema,
+  UpdateMcpServerRequestSchema,
+} from "@repo/zod-types";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { OAuthSessionsRepository } from "../db/repositories/oauth-sessions.repo";
@@ -222,5 +232,77 @@ describe("persistPreRegisteredOAuthClient", () => {
 
     expect(mockRepo.deleteByMcpServerUuid).toHaveBeenCalledWith(SERVER_UUID);
     expect(mockRepo.upsert).not.toHaveBeenCalled();
+  });
+});
+
+describe("MCP server name length validation", () => {
+  const validMaxName = "a".repeat(MCP_SERVER_NAME_MAX_LENGTH);
+  const tooLongName = "a".repeat(MCP_SERVER_NAME_MAX_LENGTH + 1);
+  const serverUuid = "00000000-0000-0000-0000-000000000001";
+
+  it("enforces the 32-character limit in McpServerNameSchema", () => {
+    expect(MCP_SERVER_NAME_MAX_LENGTH).toBe(32);
+    expect(McpServerNameSchema.safeParse("gws-theadstore1407").success).toBe(
+      true,
+    );
+    expect(McpServerNameSchema.safeParse(validMaxName).success).toBe(true);
+
+    const tooLong = McpServerNameSchema.safeParse(tooLongName);
+    expect(tooLong.success).toBe(false);
+    if (!tooLong.success) {
+      expect(tooLong.error.issues[0]?.message).toBe(
+        `Server name must be at most ${MCP_SERVER_NAME_MAX_LENGTH} characters`,
+      );
+    }
+  });
+
+  it("rejects overly long names across create, update, form, and repository schemas", () => {
+    expect(
+      CreateMcpServerRequestSchema.safeParse({
+        name: tooLongName,
+        type: "STREAMABLE_HTTP",
+        url: "https://example.com/mcp",
+      }).success,
+    ).toBe(false);
+
+    expect(
+      UpdateMcpServerRequestSchema.safeParse({
+        uuid: serverUuid,
+        name: tooLongName,
+        type: "STREAMABLE_HTTP",
+        url: "https://example.com/mcp",
+      }).success,
+    ).toBe(false);
+
+    expect(
+      createServerFormSchema.safeParse({
+        name: tooLongName,
+        type: "STREAMABLE_HTTP",
+        url: "https://example.com/mcp",
+      }).success,
+    ).toBe(false);
+
+    expect(
+      EditServerFormSchema.safeParse({
+        name: tooLongName,
+        type: "STREAMABLE_HTTP",
+        url: "https://example.com/mcp",
+      }).success,
+    ).toBe(false);
+
+    expect(
+      McpServerCreateInputSchema.safeParse({
+        name: tooLongName,
+        type: "STREAMABLE_HTTP",
+        url: "https://example.com/mcp",
+      }).success,
+    ).toBe(false);
+
+    expect(
+      McpServerUpdateInputSchema.safeParse({
+        uuid: serverUuid,
+        name: tooLongName,
+      }).success,
+    ).toBe(false);
   });
 });

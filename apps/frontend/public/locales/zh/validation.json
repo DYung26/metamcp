@@ -10,6 +10,7 @@
     "required": "服务器名称为必填项",
     "invalidCharacters": "服务器名称只能包含字母、数字、下划线和连字符",
     "consecutiveUnderscores": "服务器名称不能包含连续的下划线",
+    "tooLong": "服务器名称最多只能包含 32 个字符",
     "alreadyExists": "服务器名称已存在。服务器名称在您的范围内必须唯一。"
   },
   "command": {

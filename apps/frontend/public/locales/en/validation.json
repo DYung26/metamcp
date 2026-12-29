@@ -10,6 +10,7 @@
     "required": "Server name is required",
     "invalidCharacters": "Server name must only contain letters, numbers, underscores, and hyphens",
     "consecutiveUnderscores": "Server name cannot contain consecutive underscores",
+    "tooLong": "Server name must be at most 32 characters",
     "alreadyExists": "Server name already exists. Server names must be unique within your scope."
   },
   "command": {

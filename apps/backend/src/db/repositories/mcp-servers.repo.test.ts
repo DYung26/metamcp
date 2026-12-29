@@ -74,4 +74,32 @@ describe("McpServersRepository.findByTypeAndUrl", () => {
     expect(query.orderBy).toHaveBeenCalledTimes(1);
     expect(query.limit).toHaveBeenCalledWith(1);
   });
+
+  it("rejects server names longer than 32 characters before touching the database", async () => {
+    const tooLong = "g".repeat(33);
+    await expect(
+      mcpServersRepository.create({
+        name: tooLong,
+        type: "STREAMABLE_HTTP",
+        url: "https://example.com/mcp",
+      }),
+    ).rejects.toThrow(/at most 32 characters/);
+
+    await expect(
+      mcpServersRepository.update({
+        uuid: "00000000-0000-0000-0000-000000000001",
+        name: tooLong,
+      }),
+    ).rejects.toThrow(/at most 32 characters/);
+
+    await expect(
+      mcpServersRepository.bulkCreate([
+        {
+          name: tooLong,
+          type: "STREAMABLE_HTTP",
+          url: "https://example.com/mcp",
+        },
+      ]),
+    ).rejects.toThrow(/at most 32 characters/);
+  });
 });
