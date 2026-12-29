@@ -26,6 +26,7 @@ const messageToTranslationKey: Record<string, string> = {
     "validation:serverName.invalidCharacters",
   "Server name cannot contain consecutive underscores":
     "validation:serverName.consecutiveUnderscores",
+  "Server name must be at most 32 characters": "validation:serverName.tooLong",
   "Command is required for stdio servers": "validation:command.required",
   "URL is required and must be valid for SSE and Streamable HTTP types":
     "validation:url.required",

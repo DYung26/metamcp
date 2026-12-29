@@ -6,6 +6,7 @@ import {
   DeleteMcpServerResponseSchema,
   GetMcpServerResponseSchema,
   ListMcpServersResponseSchema,
+  McpServerNameSchema,
   UpdateMcpServerRequestSchema,
   UpdateMcpServerResponseSchema,
 } from "@repo/zod-types";
@@ -158,11 +159,13 @@ export const mcpServersImplementations = {
         input.mcpServers,
       )) {
         try {
-          // Validate server name format
-          if (!/^[a-zA-Z0-9_-]+$/.test(serverName)) {
-            throw new Error(
-              `Server name "${serverName}" is invalid. Server names must only contain letters, numbers, underscores, and hyphens.`,
-            );
+          // Validate server name using the centralized schema
+          const parsedName = McpServerNameSchema.safeParse(serverName);
+          if (!parsedName.success) {
+            const reason =
+              parsedName.error.issues[0]?.message ??
+              "Server names must only contain letters, numbers, underscores, and hyphens.";
+            throw new Error(`Server name "${serverName}" is invalid. ${reason}`);
           }
 
           // Provide default type if not specified

@@ -2,6 +2,7 @@ import {
   DatabaseMcpServer,
   McpServerCreateInput,
   McpServerErrorStatusEnum,
+  McpServerNameSchema,
   McpServerUpdateInput,
 } from "@repo/zod-types";
 import { and, desc, eq, isNull, or } from "drizzle-orm";
@@ -64,8 +65,19 @@ function handleDatabaseError(
   );
 }
 
+function assertValidServerName(name: string): void {
+  const parsed = McpServerNameSchema.safeParse(name);
+  if (!parsed.success) {
+    const reason =
+      parsed.error.issues[0]?.message ??
+      "Server names must only contain letters, numbers, underscores, and hyphens.";
+    throw new Error(`Server name "${name}" is invalid. ${reason}`);
+  }
+}
+
 export class McpServersRepository {
   async create(input: McpServerCreateInput): Promise<DatabaseMcpServer> {
+    assertValidServerName(input.name);
     try {
       const [createdServer] = await db
         .insert(mcpServersTable)
@@ -185,6 +197,9 @@ export class McpServersRepository {
     input: McpServerUpdateInput,
   ): Promise<DatabaseMcpServer | undefined> {
     const { uuid, ...updateData } = input;
+    if (updateData.name !== undefined) {
+      assertValidServerName(updateData.name);
+    }
 
     try {
       const [updatedServer] = await db
@@ -202,6 +217,9 @@ export class McpServersRepository {
   async bulkCreate(
     servers: McpServerCreateInput[],
   ): Promise<DatabaseMcpServer[]> {
+    for (const server of servers) {
+      assertValidServerName(server.name);
+    }
     try {
       return await db.insert(mcpServersTable).values(servers).returning();
     } catch (error: unknown) {

@@ -10,6 +10,7 @@
     "required": "El nombre del server es obligatorio",
     "invalidCharacters": "El nombre del server solo debe contener letras, números, guiones bajos y guiones",
     "consecutiveUnderscores": "El nombre del server no puede contener guiones bajos consecutivos",
+    "tooLong": "El nombre del server debe tener como máximo 32 caracteres",
     "alreadyExists": "El nombre del server ya existe. Los nombres de server deben ser únicos dentro de su alcance."
   },
   "command": {
