@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { ConnectionCircuitBreaker } from "./connection-circuit-breaker";
+import {
+  ConnectionCircuitBreaker,
+  formatCircuitBreakerReason,
+} from "./connection-circuit-breaker";
 
 describe("ConnectionCircuitBreaker", () => {
   it("allows connections when closed and backs off exponentially on failures", () => {
@@ -78,5 +81,35 @@ describe("ConnectionCircuitBreaker", () => {
       allowed: true,
       isProbe: true,
     });
+  });
+
+  it("reports retry-after milliseconds and formats circuit breaker reasons", () => {
+    const breaker = new ConnectionCircuitBreaker(15_000, 60_000);
+    const t0 = 4_000_000;
+
+    expect(breaker.getRetryAfterMs("srv-1", t0)).toBeUndefined();
+    expect(formatCircuitBreakerReason(undefined)).toBe("");
+
+    breaker.recordFailure("srv-1", t0);
+    expect(breaker.getRetryAfterMs("srv-1", t0 + 5_000)).toBe(10_000);
+    expect(formatCircuitBreakerReason(10_000)).toBe(
+      " (circuit breaker open; retry in 10s)",
+    );
+    expect(formatCircuitBreakerReason(1_200)).toBe(
+      " (circuit breaker open; retry in 2s)",
+    );
+
+    // Once window elapses and no probe is in flight, ready to retry
+    expect(breaker.getRetryAfterMs("srv-1", t0 + 15_000)).toBeUndefined();
+
+    // While half-open probe is in flight, returns 0
+    expect(breaker.tryAcquire("srv-1", t0 + 15_000)).toEqual({
+      allowed: true,
+      isProbe: true,
+    });
+    expect(breaker.getRetryAfterMs("srv-1", t0 + 15_000)).toBe(0);
+    expect(formatCircuitBreakerReason(0)).toBe(
+      " (circuit breaker probe in flight)",
+    );
   });
 });

@@ -3,6 +3,7 @@ import { ServerParameters } from "@repo/zod-types";
 import logger from "@/utils/logger";
 
 import { ConnectedClient } from "./client";
+import { formatCircuitBreakerReason } from "./connection-circuit-breaker";
 import { isRecoverableBackendError } from "./session-error";
 
 /**
@@ -22,6 +23,7 @@ export interface RecoverySessionPool {
     namespaceUuid?: string,
     options?: { requireFreshConnection?: boolean },
   ): Promise<ConnectedClient | undefined>;
+  getCircuitBreakerRetryAfterMs?(serverUuid: string): number | undefined;
 }
 
 export interface RequestWithSessionRecoveryOptions<T> {
@@ -110,8 +112,11 @@ export async function requestWithSessionRecovery<T>(
       { requireFreshConnection: true },
     );
     if (!fresh) {
+      const retryReason = formatCircuitBreakerReason(
+        opts.pool.getCircuitBreakerRetryAfterMs?.(opts.serverUuid),
+      );
       throw new Error(
-        `Failed to re-initialize session for server ${opts.serverUuid} after backend session loss during ${opts.operation}`,
+        `Failed to re-initialize session for server ${opts.serverUuid} after backend session loss during ${opts.operation}${retryReason}`,
       );
     }
 

@@ -89,6 +89,26 @@ export class ConnectionCircuitBreaker {
   }
 
   /**
+   * If the circuit is currently open, returns milliseconds until the next retry
+   * (> 0 during backoff, 0 when a half-open probe is in flight). Returns
+   * undefined when the circuit is closed or ready for a probe.
+   */
+  getRetryAfterMs(
+    serverUuid: string,
+    now: number = Date.now(),
+  ): number | undefined {
+    const entry = this.entries.get(serverUuid);
+    if (!entry || entry.consecutiveFailures === 0) return undefined;
+    if (now < entry.nextRetryAt) {
+      return entry.nextRetryAt - now;
+    }
+    if (entry.probeInFlight) {
+      return 0;
+    }
+    return undefined;
+  }
+
+  /**
    * Close the circuit after a successful connection.
    */
   recordSuccess(serverUuid: string): void {
@@ -142,4 +162,18 @@ export class ConnectionCircuitBreaker {
   clear(): void {
     this.entries.clear();
   }
+}
+
+/**
+ * Format an optional circuit-breaker retry-after value into a parenthetical
+ * suffix suitable for appending to backend unavailability / re-init errors.
+ */
+export function formatCircuitBreakerReason(
+  retryAfterMs: number | undefined,
+): string {
+  if (retryAfterMs === undefined) return "";
+  if (retryAfterMs > 0) {
+    return ` (circuit breaker open; retry in ${Math.ceil(retryAfterMs / 1000)}s)`;
+  }
+  return " (circuit breaker probe in flight)";
 }

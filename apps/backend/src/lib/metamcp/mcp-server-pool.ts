@@ -308,6 +308,15 @@ export class McpServerPool {
 
   private disabledServers = new Set<string>();
 
+  /**
+   * If a server's connection circuit breaker is currently open, returns
+   * milliseconds until the next retry (> 0 during backoff, 0 while a probe
+   * is in flight). Returns undefined when closed or ready to retry.
+   */
+  getCircuitBreakerRetryAfterMs(serverUuid: string): number | undefined {
+    return this.connectionCircuitBreaker.getRetryAfterMs(serverUuid);
+  }
+
   async disableServer(serverUuid: string): Promise<void> {
     this.disabledServers.add(serverUuid);
     delete this.serverParamsCache[serverUuid];
