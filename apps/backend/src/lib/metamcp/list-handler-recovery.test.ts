@@ -197,6 +197,21 @@ describe("requestWithSessionRecovery", () => {
     expect(attempt).toHaveBeenCalledTimes(1);
   });
 
+  it("includes circuit breaker retry-after info when re-init is blocked by backoff", async () => {
+    const session = makeSession("stale");
+    const pool = {
+      ...makePool(undefined),
+      getCircuitBreakerRetryAfterMs: vi.fn().mockReturnValue(4_200),
+    };
+    const attempt = vi.fn().mockRejectedValue(sessionLostError());
+
+    await expect(
+      requestWithSessionRecovery({ ...baseOpts(pool, session), attempt }),
+    ).rejects.toThrow(
+      /Failed to re-initialize session for server server-1 after backend session loss during tools\/list \(circuit breaker open; retry in 5s\)/,
+    );
+  });
+
   it("propagates the retry's failure when the fresh session also fails", async () => {
     const stale = makeSession("stale");
     const fresh = makeSession("fresh");

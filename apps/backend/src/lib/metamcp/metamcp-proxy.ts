@@ -44,6 +44,7 @@ import {
 } from "../admin-mcp/tools-registry";
 import { configService } from "../config.service";
 import { ConnectedClient } from "./client";
+import { formatCircuitBreakerReason } from "./connection-circuit-breaker";
 import { createConcurrencyLimiter } from "./discovery-concurrency";
 import { getMcpServers } from "./fetch-metamcp";
 import { extractForwardedHeaders, mergeHeaders } from "./header-forwarding";
@@ -445,6 +446,7 @@ export const createServer = async (
     // Try to find the tool in pre-populated mappings first
     let clientForTool = toolToClient[name];
     let serverUuid = toolToServerUuid[name];
+    let matchedUnavailableServer: { uuid: string; name: string } | undefined;
 
     // If not found in mappings, dynamically find the server and route the call
     if (!clientForTool || !serverUuid) {
@@ -485,6 +487,14 @@ export const createServer = async (
             effectiveParams,
             namespaceUuid,
           );
+
+          if (!session) {
+            matchedUnavailableServer = {
+              uuid: mcpServerUuid,
+              name: params.name || mcpServerUuid,
+            };
+            continue;
+          }
 
           if (session) {
             const capabilities = session.client.getServerCapabilities();
@@ -564,6 +574,16 @@ export const createServer = async (
     }
 
     if (!clientForTool) {
+      if (matchedUnavailableServer) {
+        const retryReason = formatCircuitBreakerReason(
+          mcpServerPool.getCircuitBreakerRetryAfterMs(
+            matchedUnavailableServer.uuid,
+          ),
+        );
+        throw new Error(
+          `Server "${matchedUnavailableServer.name}" (${matchedUnavailableServer.uuid}) is temporarily unavailable for tool "${name}"${retryReason}`,
+        );
+      }
       throw new Error(`Unknown tool: ${name}`);
     }
 
@@ -640,8 +660,11 @@ export const createServer = async (
         { requireFreshConnection: true },
       );
       if (!freshSession) {
+        const retryReason = formatCircuitBreakerReason(
+          mcpServerPool.getCircuitBreakerRetryAfterMs(serverUuid),
+        );
         throw new Error(
-          `Failed to re-initialize session for server ${serverUuid} after backend session loss`,
+          `Failed to re-initialize session for server ${serverUuid} (${params.name || serverUuid}) after backend session loss${retryReason}`,
         );
       }
 
